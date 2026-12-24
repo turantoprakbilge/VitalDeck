@@ -118,7 +118,7 @@ export function BreathingTimer({ lang = 'tr' }) {
               {running ? (tr ? activePhase.tr : activePhase.en) : (tr ? 'Hazır' : 'Ready')}
             </div>
             <div className="font-mono text-[10px] text-[var(--vd-ink-muted)] tabular-nums">
-              {running ? `${Math.max(0.1, activePhase.sec * (1 - phaseFrac)).toFixed(1)}s` : `${cycleSec}s/tur`}
+              {running ? `${Math.max(0.1, activePhase.sec * (1 - phaseFrac)).toFixed(1)}s` : `${cycleSec}s/${tr ? 'tur' : 'cycle'}`}
             </div>
           </div>
         </div>

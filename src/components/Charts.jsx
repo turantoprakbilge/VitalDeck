@@ -24,8 +24,10 @@ export function RadialGauge({ value, max = 100, label, sublabel, color = '#ff4d1
               fill="none"
               stroke={color}
               strokeWidth={stroke}
-              strokeDasharray={`${dash} ${c}`}
+              strokeDasharray={`${c}`}
+              strokeDashoffset={`${c - dash}`}
               strokeLinecap="round"
+              style={{ transition: 'stroke-dashoffset 680ms cubic-bezier(0.22, 1, 0.36, 1)' }}
             />
           )}
         </svg>

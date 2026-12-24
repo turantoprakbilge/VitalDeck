@@ -6,6 +6,7 @@
  *  - Custom OpenAI-compatible endpoint
  */
 import { CITATIONS } from './citations.js';
+import { buildProxyHeaders, readVaultSecret } from './secureVault.js';
 
 export function buildTelemetryContext({ latest, recentDays, sleepStats, sri, jetlag, sleepDebt, correlations, journalImpacts, hrMaxInfo }) {
   const compactRecent = (recentDays || []).slice(-14).map((d) => ({
@@ -187,17 +188,19 @@ export async function askScientificCoach({ settings, question, context, isDemo =
   const userContent = `TELEMETRY JSON:\n${JSON.stringify(context)}\n\nUSER QUESTION:\n${question}`;
 
   if (provider === 'gemini') {
-    const key = settings.aiApiKey?.trim();
+    const key = readVaultSecret('vd_ai_api_key', settings.aiApiKey).trim();
     if (!key) throw new Error(lang === 'tr' ? 'Gemini API anahtarı girilmedi.' : 'Gemini API key missing.');
-    const model = settings.aiModel?.replace(/^gemini\//, '') || 'gemini-2.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-    const resp = await fetch(url, {
+    const model = settings.aiModel?.replace(/^gemini\//, '') || 'gemini-helium';
+    const resp = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: sys }] },
-        contents: [{ role: 'user', parts: [{ text: userContent }] }],
-        generationConfig: { temperature: 0.2 }
+        model,
+        system_instruction: sys,
+        input: userContent,
+        stream: false,
+        store: false,
+        generation_config: { temperature: 0.2 }
       })
     });
     if (!resp.ok) {
@@ -205,19 +208,24 @@ export async function askScientificCoach({ settings, question, context, isDemo =
       throw new Error(`Gemini HTTP ${resp.status}: ${txt.slice(0, 180)}`);
     }
     const json = await resp.json();
-    const text = json?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
+    let text = typeof json?.output_text === 'string' ? json.output_text : '';
+    if (!text && Array.isArray(json?.steps)) {
+      text = json.steps
+        .filter((s) => s?.type === 'model_output' && Array.isArray(s.content))
+        .flatMap((s) => s.content.filter((c) => c?.type === 'text' && c.text).map((c) => c.text))
+        .join('');
+    }
     return { text: text || '(Boş yanıt)', provider: `gemini/${model}` };
   }
 
-  // OpenAI-compatible (including local Toprak AI Server at http://127.0.0.1:8787/v1)
-  const baseUrl = String(settings.aiBaseUrl || 'http://127.0.0.1:8787/v1').replace(/\/+$/, '');
-  const headers = { 'Content-Type': 'application/json' };
-  if (settings.aiApiKey?.trim()) headers.Authorization = `Bearer ${settings.aiApiKey.trim()}`;
+  // OpenAI-compatible (including Tailscale Toprak AI Server at https://toprak.tail4c4803.ts.net:8443/v1)
+  const baseUrl = String(settings.aiBaseUrl || 'https://toprak.tail4c4803.ts.net:8443/v1').replace(/\/+$/, '');
+  const token = readVaultSecret('vd_ai_api_key', settings.aiApiKey).trim();
   const resp = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
-    headers,
+    headers: buildProxyHeaders(token),
     body: JSON.stringify({
-      model: settings.aiModel || 'agy/gemini-helium-low',
+      model: settings.aiModel || 'gemini/gemini-helium',
       temperature: 0.2,
       messages: [
         { role: 'system', content: sys },

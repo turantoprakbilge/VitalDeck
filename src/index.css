@@ -189,3 +189,130 @@ dialog.vd-dialog::backdrop { background: rgba(10, 10, 9, 0.72); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* ============================================================================
+   VitalDeck Circadian Ribbon, Top-Layer Breathwork Dialog & Tactile Polish
+   ============================================================================ */
+.vd-card {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+}
+.vd-card:hover {
+  border-color: color-mix(in srgb, var(--vd-accent) 32%, var(--vd-rule-soft));
+}
+
+.vd-circadian-track {
+  position: relative;
+  display: flex;
+  gap: 3px;
+  height: 36px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--vd-surface-alt);
+  border: 1px solid var(--vd-rule-soft);
+}
+.vd-circ-seg {
+  position: relative;
+  border: none;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ph-c) 24%, transparent);
+  border-bottom: 3px solid var(--ph-c);
+  color: var(--vd-ink);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 4px;
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+.vd-circ-seg:hover { background: color-mix(in srgb, var(--ph-c) 38%, transparent); }
+.vd-circ-seg.is-active {
+  background: var(--ph-c);
+  color: #faf7f0;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.35);
+}
+.vd-circ-seg-lbl {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vd-circ-needle {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: #ff4d1c;
+  pointer-events: none;
+  z-index: 3;
+  box-shadow: 0 0 8px rgba(255, 77, 28, 0.7);
+}
+.vd-circ-needle-dot {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff4d1c;
+  border: 1.5px solid var(--vd-surface);
+}
+.vd-circ-hours {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  color: var(--vd-ink-muted);
+  margin-top: -6px;
+}
+.vd-circ-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--vd-surface-alt);
+  border: 1px solid var(--vd-rule-faint);
+}
+.vd-circ-tip-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+/* Top-Layer Dialog Transitions (separate allow-discrete per MWG!) */
+dialog.vd-dialog {
+  margin: auto !important;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.24s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.vd-dialog { transform: scale(0.95) translateY(8px); }
+}
+dialog.vd-dialog[open] {
+  opacity: 1;
+  @starting-style { opacity: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1) translateY(0);
+    @starting-style { transform: scale(0.95) translateY(8px); }
+  }
+}
+dialog.vd-dialog::backdrop {
+  background: rgba(10, 10, 9, 0);
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.24s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+dialog.vd-dialog[open]::backdrop {
+  background: rgba(10, 10, 9, 0.72);
+  @starting-style { background: rgba(10, 10, 9, 0); }
+}

@@ -1,20 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowRight, HeartPulse, Moon, Flame, Activity, Sparkles,
-  Droplets, Award, BedDouble, TrendingUp, TrendingDown, ShieldAlert
+  Droplets, Award, BedDouble, TrendingUp, TrendingDown, ShieldAlert, Wind, X
 } from 'lucide-react';
 import { RadialGauge, TrendLineChart, MiniBarChart, ContributorBar } from './Charts.jsx';
+import { CircadianRibbon } from './CircadianRibbon.jsx';
+import { BreathingTimer } from './BreathingTimer.jsx';
 import { SafeMarkdown } from './SafeMarkdown.jsx';
 import { JOURNAL_TAGS } from '../lib/schema.js';
 
 export function TodayView({
   t, lang, selectedDay, recent14, sleepDebt, sri, sleepPlanner, strainTarget,
-  azm, period7, streaksRecords, briefing, hasData, profile,
+  azm, period7, streaksRecords, briefing, hasData, profile, chronotype,
   onNavigate, onSelectDate, onToggleJournalTag, onUpdateJournalMeta, onQuickWater, onEnableDemo
 }) {
   const tr = lang === 'tr';
   const [noteDraft, setNoteDraft] = useState(selectedDay?.note || '');
   const [showNoteSaved, setShowNoteSaved] = useState(false);
+  const [waterPop, setWaterPop] = useState(false);
+  const breathDialogRef = useRef(null);
 
   useEffect(() => {
     setNoteDraft(selectedDay?.note || '');
@@ -153,9 +157,20 @@ export function TodayView({
               {tr ? 'Hazırlık, Uyku & Efor Özeti' : 'Readiness, Sleep & Strain'}
             </h2>
           </div>
-          <span className="font-mono text-[10px] rounded bg-[#1d1c1a] border border-[#2e2c28] px-2.5 py-1 text-[#b7b2a8] max-w-full truncate">
-            {d.origins.join(', ') || '—'}
-          </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => breathDialogRef.current?.showModal()}
+              className="hw-key px-2.5 py-1 text-[10px] font-mono font-bold inline-flex items-center gap-1.5"
+              title={tr ? 'Hızlı Vagal Reset nefes egzersizi aç' : 'Quick Vagal Reset breathing session'}
+            >
+              <Wind size={12} className="text-[#10b981]" />
+              {tr ? 'Nefes Reset' : 'Vagal Reset'}
+            </button>
+            <span className="font-mono text-[10px] rounded bg-[#1d1c1a] border border-[#2e2c28] px-2.5 py-1 text-[#b7b2a8] max-w-full truncate">
+              {d.origins.join(', ') || '—'}
+            </span>
+          </div>
         </div>
 
         <div className="mt-5 grid grid-cols-3 gap-2 sm:gap-6 justify-items-center">
@@ -240,12 +255,40 @@ export function TodayView({
             <div className="h-1.5 rounded-full bg-[var(--vd-surface-alt)] overflow-hidden"><div className="h-full bg-emerald-500" style={{ width: `${stepsPct}%` }} /></div>
             <div className="flex items-center justify-between pt-1">
               <span>{tr ? 'Su' : 'Water'}: <strong>{waterMl}</strong>/{profile.hydrationGoalMl || 2500} mL</span>
-              <button type="button" onClick={() => onQuickWater(d.date, 250)} className="rounded bg-teal-600 text-white px-2 py-0.5 text-[10px] font-bold hover:bg-teal-700">+250 mL</button>
+              <button
+                type="button"
+                onClick={() => {
+                  onQuickWater(d.date, 250);
+                  setWaterPop(true);
+                  setTimeout(() => setWaterPop(false), 320);
+                }}
+                className={`rounded bg-teal-600 text-white px-2 py-0.5 text-[10px] font-bold hover:bg-teal-700 transition-transform${waterPop ? ' scale-110' : ''}`}
+              >
+                +250 mL
+              </button>
             </div>
-            <div className="h-1.5 rounded-full bg-[var(--vd-surface-alt)] overflow-hidden"><div className="h-full bg-teal-500" style={{ width: `${waterPct}%` }} /></div>
+            <div className="h-1.5 rounded-full bg-[var(--vd-surface-alt)] overflow-hidden"><div className="h-full bg-teal-500 transition-all duration-300" style={{ width: `${waterPct}%` }} /></div>
           </div>
         </section>
       </div>
+
+      {/* Interactive 24-Hour Circadian Rhythm Ribbon */}
+      <CircadianRibbon lang={lang} sleepPlanner={sleepPlanner} chronotype={chronotype} />
+
+      {/* Native Top-Layer Vagal Reset Breathwork Dialog */}
+      <dialog ref={breathDialogRef} closedby="any" className="vd-dialog vd-breath-dialog rounded-xl p-0 bg-transparent border-0 max-w-lg w-[calc(100vw-24px)]">
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => breathDialogRef.current?.close()}
+            aria-label={tr ? 'Kapat' : 'Close'}
+            className="absolute top-3 right-3 z-10 p-1.5 rounded-md border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] text-[var(--vd-ink)] hover:border-[var(--vd-accent)]"
+          >
+            <X size={15} />
+          </button>
+          <BreathingTimer lang={lang} />
+        </div>
+      </dialog>
 
       {/* Contributors + Interactive Trends */}
       <div className="grid gap-4 lg:grid-cols-3">

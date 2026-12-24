@@ -19,6 +19,7 @@ import { computeCorrelationInsights, computeJournalImpacts } from './lib/insight
 import { buildTelemetryContext, generateLocalScientificBriefing } from './lib/aiCoach.js';
 import { buildAcademicDemoDataset } from './lib/demoData.js';
 import { isAndroidNative, isElectronDesktop, syncFromHealthConnect } from './lib/connectors.js';
+import { isHardwareVault, readVaultSecret } from './lib/secureVault.js';
 import { STRINGS } from './lib/i18n.js';
 
 import { TodayView } from './components/TodayView.jsx';
@@ -89,7 +90,13 @@ export default function App() {
     if (desktop && window.vitalDeckDesktop.setThemePref) {
       window.vitalDeckDesktop.setThemePref(settings.theme).catch(() => {});
     }
-    try { localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings)); } catch {}
+    const toSave = isHardwareVault()
+      ? { ...settings, aiApiKey: '' }
+      : settings;
+    if (isHardwareVault() && settings.aiApiKey) {
+      readVaultSecret('vd_ai_api_key', settings.aiApiKey);
+    }
+    try { localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(toSave)); } catch {}
   }, [settings, android, desktop]);
 
   useEffect(() => {
@@ -354,7 +361,7 @@ export default function App() {
             t={t} lang={settings.lang} selectedDay={selectedDay} recent14={recent14}
             sleepDebt={sleepDebt} sri={sri} sleepPlanner={sleepPlanner} strainTarget={strainTarget}
             azm={azm} period7={period7} streaksRecords={streaksRecords} briefing={briefing}
-            hasData={hasData} profile={profile} onNavigate={setTab} onSelectDate={setSelectedDate}
+            hasData={hasData} profile={profile} chronotype={chronotype} onNavigate={setTab} onSelectDate={setSelectedDate}
             onToggleJournalTag={handleToggleJournalTag} onUpdateJournalMeta={handleUpdateJournalMeta}
             onQuickWater={handleQuickWater} onEnableDemo={() => setSettings((s) => ({ ...s, demoMode: true }))}
           />

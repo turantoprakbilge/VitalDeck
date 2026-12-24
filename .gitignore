@@ -12,3 +12,4 @@ signing.properties
 .env*
 data/
 *.log
+release-mac/

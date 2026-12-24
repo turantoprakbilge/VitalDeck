@@ -2,6 +2,7 @@ const {
   app,
   BrowserWindow,
   ipcMain,
+  Menu,
   shell,
   screen,
   nativeImage
@@ -12,6 +13,7 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 
+const isSmokeTest = process.argv.includes('--smoke-test') || process.env.VITALDECK_SMOKE_TEST === '1';
 const SYNC_PORT = 18421;
 const MAX_PAYLOAD_BYTES = 25 * 1024 * 1024; // 25 MB safety cap
 const DIST_INDEX = path.join(__dirname, '..', 'dist', 'index.html');
@@ -271,19 +273,49 @@ function loadWindowPrefs() {
   return { theme: 'broadsheet' };
 }
 
+function buildAppMenu() {
+  const isMac = process.platform === 'darwin';
+  if (!isMac) return;
+  const template = [
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' }
+      ]
+    },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' }
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 function createWindow() {
   const wa = screen.getPrimaryDisplay().workArea;
   const prefs = loadWindowPrefs();
-  const icon = fs.existsSync(ICON_ICO_PATH)
+  const isMac = process.platform === 'darwin';
+  const icon = !isMac && fs.existsSync(ICON_ICO_PATH)
     ? nativeImage.createFromPath(ICON_ICO_PATH)
     : (fs.existsSync(ICON_PATH) ? nativeImage.createFromPath(ICON_PATH) : nativeImage.createEmpty());
+
+  if (isMac && app.dock && fs.existsSync(ICON_PATH)) {
+    try { app.dock.setIcon(ICON_PATH); } catch {}
+  }
 
   mainWindow = new BrowserWindow({
     width: Math.min(wa.width, 1380),
     height: Math.min(wa.height, 900),
     minWidth: 920,
     minHeight: 620,
-    frame: false,
+    frame: isMac,
     backgroundColor: prefs.theme === 'carbon' ? '#0f0f0e' : '#f2eee4',
     title: 'VitalDeck',
     icon,
@@ -296,7 +328,9 @@ function createWindow() {
     }
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.once('ready-to-show', () => {
+    if (!isSmokeTest) mainWindow.show();
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -309,7 +343,7 @@ function createWindow() {
   }
 }
 
-const gotLock = app.requestSingleInstanceLock();
+const gotLock = isSmokeTest ? true : app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
@@ -321,6 +355,7 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    buildAppMenu();
     createWindow();
     ipcMain.handle('sync:info', () => getSyncStatus());
     ipcMain.handle('sync:toggle', (_e, enable) => (enable ? startSyncServer() : stopSyncServer()));
@@ -347,12 +382,43 @@ if (!gotLock) {
       else if (action === 'max') mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize();
       else if (action === 'close') mainWindow.close();
     });
+
+    if (isSmokeTest) {
+      const errors = [];
+      mainWindow.webContents.on('did-fail-load', (_e, code, desc) => {
+        errors.push(`did-fail-load ${code}: ${desc}`);
+      });
+      mainWindow.webContents.on('preload-error', (_e, _p, err) => {
+        errors.push(`preload-error: ${err?.message || err}`);
+      });
+      setTimeout(() => {
+        console.log('VITALDECK_SMOKE_REPORT=' + JSON.stringify({ smokeOk: errors.length === 0, errors }));
+        app.exit(errors.length === 0 ? 0 : 1);
+      }, 4000);
+    }
   });
 
-  app.on('window-all-closed', () => {
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    } else if (mainWindow) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+
+  app.on('before-quit', () => {
     if (syncServer) {
       try { syncServer.close(); } catch {}
     }
-    if (process.platform !== 'darwin') app.quit();
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin' || isSmokeTest) {
+      if (syncServer) {
+        try { syncServer.close(); } catch {}
+      }
+      app.quit();
+    }
   });
 }

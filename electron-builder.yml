@@ -1,0 +1,40 @@
+appId: com.turantoprak.vitaldeck.desktop
+productName: VitalDeck
+copyright: Copyright © 2026 Turan Toprak Bilge
+directories:
+  output: release-mac
+  buildResources: build
+asar: true
+files:
+  - dist/**/*
+  - electron/**/*
+  - assets/**/*
+  - package.json
+  - "!android/**"
+  - "!data/**"
+  - "!tests/**"
+  - "!fastlane/**"
+  - "!scripts/**"
+  - "!*.apk"
+  - "!*.aab"
+  - "!*.log"
+mac:
+  category: public.app-category.healthcare-fitness
+  icon: build/icon.icns
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  minimumSystemVersion: "12.0"
+  artifactName: "${productName}-v${version}-mac-${arch}.${ext}"
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+dmg:
+  title: "${productName} ${version}"
+  artifactName: "${productName}-v${version}-mac-${arch}.${ext}"

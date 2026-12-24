@@ -22,6 +22,9 @@ public class MainActivity extends BridgeActivity {
         );
         registerPlugin(HealthConnectPlugin.class);
         super.onCreate(savedInstanceState);
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            this.bridge.getWebView().addJavascriptInterface(new DeckSecureVault(this), "DeckSecureVault");
+        }
         HealthConnectPlugin.Companion.attachLauncher(healthPermissionLauncher);
 
         // Enforce proper system-bar padding on Android 15/16 (targetSdk 36 edge-to-edge)

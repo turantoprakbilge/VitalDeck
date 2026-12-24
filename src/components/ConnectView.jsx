@@ -9,6 +9,7 @@ import {
   syncFromHealthConnect, pushDatasetToDesktop, fetchGoogleFitLegacyData, checkVitalDeckUpdate
 } from '../lib/connectors.js';
 import { parseImportedHealthFile, exportDatasetToCsv } from '../lib/importers.js';
+import { isHardwareVault, readVaultSecret, writeVaultSecret } from '../lib/secureVault.js';
 
 const AUDIT_METRICS = [
   { key: 'sleepSessions', tr: 'Uyku Oturumları', en: 'Sleep Sessions' },
@@ -230,15 +231,30 @@ export function ConnectView({
           <h3 className="font-display text-lg font-semibold">{tr ? 'AI Sağlayıcı & Demo Kontrolü' : 'AI Provider & Demo'}</h3>
           <select value={settings.aiProvider} onChange={(e) => onUpdateSettings({ aiProvider: e.target.value })} className="w-full rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-2 font-mono text-xs">
             <option value="local">{tr ? 'Sıfır-Anahtar Yerel Kanıt Motoru' : 'Zero-Key Local Engine'}</option>
-            <option value="toprak-ai">Toprak AI Server (:8787)</option>
-            <option value="gemini">Google Gemini API</option>
+            <option value="toprak-ai">Toprak AI Server (Tailscale HTTPS :8443)</option>
+            <option value="gemini">Google Gemini API (Interactions v1)</option>
             <option value="openai">OpenAI-Uyumlu Endpoint</option>
           </select>
           {settings.aiProvider !== 'local' && (
             <div className="grid grid-cols-2 gap-2">
-              <input type="url" value={settings.aiBaseUrl} onChange={(e) => onUpdateSettings({ aiBaseUrl: e.target.value })} placeholder="Base URL" className="rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs" />
-              <input type="text" value={settings.aiModel} onChange={(e) => onUpdateSettings({ aiModel: e.target.value })} placeholder="Model" className="rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs" />
-              <input type="password" value={settings.aiApiKey} onChange={(e) => onUpdateSettings({ aiApiKey: e.target.value })} placeholder="API Key" className="col-span-2 rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs" />
+              <input type="url" value={settings.aiBaseUrl} onChange={(e) => onUpdateSettings({ aiBaseUrl: e.target.value })} placeholder="https://toprak.tail4c4803.ts.net:8443/v1" className="rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs" />
+              <input type="text" value={settings.aiModel} onChange={(e) => onUpdateSettings({ aiModel: e.target.value })} placeholder="gemini/gemini-helium" className="rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs" />
+              <input
+                type="password"
+                value={readVaultSecret('vd_ai_api_key', settings.aiApiKey)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const savedInVault = writeVaultSecret('vd_ai_api_key', val);
+                  onUpdateSettings({ aiApiKey: savedInVault ? '' : val });
+                }}
+                placeholder={settings.aiProvider === 'gemini' ? 'Gemini API Key (BYOK)' : 'Bearer Token (AI_SERVER_API_KEY)'}
+                className="col-span-2 rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs"
+              />
+              {isHardwareVault() && (
+                <div className="col-span-2 font-mono text-[10px] text-[var(--vd-ink-muted)]">
+                  {tr ? 'Android Keystore (AES-256-GCM) ile yedekleme dışında saklanır.' : 'Encrypted via Android Keystore (excluded from backups).'}
+                </div>
+              )}
             </div>
           )}
           <div className="flex flex-wrap gap-2 pt-2">

@@ -26,8 +26,8 @@ export const DEFAULT_SETTINGS = {
   lang: 'tr', // 'tr' | 'en'
   demoMode: false, // STRICTLY OFF by default so real users never confuse demo with real sensor data
   aiProvider: 'local', // 'local' | 'toprak-ai' | 'gemini' | 'openai'
-  aiBaseUrl: 'http://127.0.0.1:8787/v1',
-  aiModel: 'agy/gemini-helium-low',
+  aiBaseUrl: 'https://toprak.tail4c4803.ts.net:8443/v1',
+  aiModel: 'gemini/gemini-helium',
   aiApiKey: '',
   syncDesktopUrl: '',
   syncToken: '',
