@@ -10,7 +10,17 @@ import {
   analyzeSleepSession,
   computeSleepRegularityIndex,
   buildDailySeries,
-  normalCdf
+  normalCdf,
+  computeBmrMifflin,
+  computeVo2FitnessTier,
+  computeSleepPlanner,
+  computeOptimalStrainTarget,
+  computeChronotype,
+  computeActiveZoneMinutes,
+  computePeriodComparison,
+  computeStreaksAndRecords,
+  computeResilienceQuadrant,
+  computeIntradayArousal
 } from '../src/lib/science.js';
 import { pearsonCorrelation, spearmanCorrelation, studentTTwoTailedP, computeCorrelationInsights, computeJournalImpacts } from '../src/lib/insights.js';
 import { parseImportedHealthFile } from '../src/lib/importers.js';
@@ -128,4 +138,54 @@ test('CSV importer detects Google Takeout Fit columns cleanly', () => {
   assert.equal(res.dataset.dailyMetrics.length, 2);
   assert.equal(res.dataset.dailyMetrics[0].steps, 9420);
   assert.equal(res.dataset.dailyMetrics[1].restingHr, 55);
+});
+
+test('Mifflin-St Jeor (1990) BMR & FRIEND VO2max tier', () => {
+  assert.equal(computeBmrMifflin({ weightKg: 76, heightCm: 180, age: 29, sex: 'male' }), 1745);
+  assert.equal(computeBmrMifflin({ weightKg: 60, heightCm: 165, age: 29, sex: 'female' }), 1325);
+  const tier = computeVo2FitnessTier(55, 29, 'male');
+  assert.ok(tier && tier.tierEn.includes('Superior'));
+});
+
+test('WHOOP Sleep Planner, Optimal Strain, Rest Mode & Chronotype', () => {
+  const planner = computeSleepPlanner({ day: { totalTrimp: 100, napMin: 0 }, sleepDebt: { debtMinutes: 120 }, targetSleepHours: 7.5, targetWakeTime: '07:00' });
+  assert.ok(planner.peakMin > 450 && planner.performMin < planner.peakMin);
+  assert.equal(computeOptimalStrainTarget('green', false).high, 17.5);
+  assert.equal(computeOptimalStrainTarget('green', true).high, 6.5);
+  const ct = computeChronotype({ msfScFormatted: '04:00' });
+  assert.ok(ct && ct.caffeineCutoff && ct.morningLight);
+});
+
+test('Oppo Watch X3 real-world dataset WITHOUT HRV or sleep stages computes Recovery, AZM, Period Report & Intraday Arousal', () => {
+  const dailyMetrics = [];
+  const sleepSessions = [];
+  const heartRateSamples = [];
+  for (let i = 15; i >= 0; i--) {
+    const dt = new Date(Date.now() - i * 86400000);
+    const date = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    dailyMetrics.push({ date, restingHr: 54 + (i % 3), respiratoryRate: 14.5, steps: 9200, origins: ['com.heytap.health.international'] });
+    sleepSessions.push({ startTime: `${date}T00:00:00`, endTime: `${date}T07:30:00`, stages: [], source: 'com.heytap.health.international' });
+    if (i === 0) {
+      for (let h = 0; h < 24; h++) {
+        heartRateSamples.push({ time: `${date}T${String(h).padStart(2, '0')}:15:00`, bpm: h < 7 ? 52 : (h === 18 ? 142 : 74), source: 'com.heytap.health.international' });
+      }
+    }
+  }
+  const ds = { dailyMetrics, sleepSessions, workouts: [], hrvSamples: [], skinTempDeltas: [], heartRateSamples, journal: [] };
+  const series = buildDailySeries(ds, { age: 29, sex: 'male', targetSleepHours: 7.5, stepsGoal: 8500 });
+  const latest = series[series.length - 1];
+  assert.ok(latest.recoveryScore != null && latest.recoveryScore > 0, `Expected valid recovery without HRV, got ${latest.recoveryScore}`);
+  assert.equal(latest.recoveryComponents.length, 3); // RHR + Sleep + Resp
+  const arousal = computeIntradayArousal(heartRateSamples, latest.date, latest.restingHr);
+  assert.ok(arousal && arousal.points.length === 24 && arousal.maxBpm === 142);
+  const p7 = computePeriodComparison(series, 7);
+  assert.equal(p7.length, 8);
+  const sr = computeStreaksAndRecords(series, { stepsGoal: 8500 });
+  assert.ok(sr.streaks.sleepStreak >= 15 && sr.streaks.stepsStreak >= 15);
+  assert.ok(computeActiveZoneMinutes(series).weeklyAzm >= 0);
+  const rq = computeResilienceQuadrant(latest);
+  assert.ok(rq && rq.labelEn);
+  // CRITICAL: Without sleep stages / awake intervals, efficiency MUST be null (never fabricated 100%!)
+  assert.equal(latest.sleepEfficiencyPct, null);
+  assert.equal(latest.sleep.nsfFlags.efficiencyOk, null);
 });

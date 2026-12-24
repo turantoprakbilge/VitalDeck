@@ -10,10 +10,15 @@ export const DEFAULT_PROFILE = {
   age: 29,
   sex: 'male', // 'male' | 'female'
   targetSleepHours: 7.5,
+  targetWakeTime: '07:00',
+  stepsGoal: 8500,
+  azmWeeklyGoal: 150, // WHO 2020
+  hydrationGoalMl: 2500,
   measuredHrMax: null, // Optional user-measured override (Tanaka used when null)
   weightKg: null,
   heightCm: null,
-  isWorkdayFn: 'mon-fri' // 'mon-fri' | 'custom'
+  restMode: false, // Oura-style Rest Mode: relaxes strain target during illness/recovery
+  isWorkdayFn: 'mon-fri'
 };
 
 export const DEFAULT_SETTINGS = {
@@ -26,8 +31,9 @@ export const DEFAULT_SETTINGS = {
   aiApiKey: '',
   syncDesktopUrl: '',
   syncToken: '',
+  syncDays: 90,
   googleClientId: '',
-  autoSyncOnLaunch: true
+  autoSyncOnResume: true
 };
 
 export const JOURNAL_TAGS = [
@@ -64,7 +70,7 @@ export function createEmptyDataset() {
   };
 }
 
-export function isoDateKey(value) {
+export function localDateKey(value) {
   if (!value) return null;
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const d = new Date(value);
@@ -74,6 +80,8 @@ export function isoDateKey(value) {
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
+
+export const isoDateKey = localDateKey;
 
 export function mergeDatasets(existing, incoming) {
   const base = existing ? { ...createEmptyDataset(), ...existing } : createEmptyDataset();
@@ -160,6 +168,7 @@ export function mergeDatasets(existing, incoming) {
   next.journal = Array.from(jMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 
   // Recompute source provenance audit map
+  if (incoming.diagnostics) next.diagnostics = { ...(base.diagnostics || {}), ...incoming.diagnostics };
   next.sources = computeProvenanceAudit(next);
   return next;
 }
@@ -198,6 +207,9 @@ export function computeProvenanceAudit(dataset) {
     if (row.bodyFatPct != null) touch('bodyFat', orig, row.date);
     if (row.distanceMeters != null) touch('distance', orig, row.date);
     if (row.elevationMeters != null) touch('elevation', orig, row.date);
+    if (row.floors != null) touch('floors', orig, row.date);
+    if (row.hydrationMl != null) touch('hydration', orig, row.date);
+    if (row.systolicMmHg != null) touch('bloodPressure', orig, row.date);
   }
 
   const out = {};

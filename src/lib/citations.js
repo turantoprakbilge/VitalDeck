@@ -206,6 +206,54 @@ export const CITATIONS = {
     url: 'https://doi.org/10.1007/s00421-003-0988-y',
     noteTr: 'VO₂max ≈ 15.3 × (HRmax / HRrest). Yalnızca doğrudan VO₂max ölçümü yoksa kaba tahmin olarak gösterilir (geniş hata payı ±4–6 mL/kg/dk).',
     noteEn: 'VO₂max ≈ 15.3 × (HRmax / HRrest). Shown only as a coarse estimate when direct VO₂max records are absent (±4–6 mL/kg/min error).'
+  },
+  mifflin1990: {
+    id: 'mifflin1990',
+    short: 'Mifflin–St Jeor (1990) — BMR',
+    authors: 'Mifflin, M. D., St Jeor, S. T., Hill, L. A., Scott, B. J., Daugherty, S. A., & Koh, Y. O.',
+    year: 1990,
+    title: 'A new predictive equation for resting energy expenditure in healthy individuals',
+    journal: 'The American Journal of Clinical Nutrition, 51(2), 241–247',
+    doi: '10.1093/ajcn/51.2.241',
+    url: 'https://doi.org/10.1093/ajcn/51.2.241',
+    noteTr: 'Erkek: 10×kg + 6.25×cm − 5×yaş + 5; Kadın: 10×kg + 6.25×cm − 5×yaş − 161 (kcal/gün).',
+    noteEn: 'Male: 10×kg + 6.25×cm − 5×age + 5; Female: 10×kg + 6.25×cm − 5×age − 161 (kcal/day).'
+  },
+  who2020: {
+    id: 'who2020',
+    short: 'Bull et al. (2020) — WHO Guidelines',
+    authors: 'Bull, F. C., Al-Ansari, S. S., Biddle, S., et al.',
+    year: 2020,
+    title: 'World Health Organization 2020 guidelines on physical activity and sedentary behaviour',
+    journal: 'British Journal of Sports Medicine, 54(24), 1451–1462',
+    doi: '10.1136/bjsports-2020-102955',
+    url: 'https://doi.org/10.1136/bjsports-2020-102955',
+    noteTr: 'Yetişkinlerde haftada ≥150–300 dk orta veya ≥75–150 dk şiddetli aerobik aktivite (AZM: orta×1 + şiddetli×2) önerilir.',
+    noteEn: 'Adults should achieve ≥150–300 min moderate or ≥75–150 min vigorous aerobic activity per week (AZM: moderate×1 + vigorous×2).'
+  },
+  kaminsky2015: {
+    id: 'kaminsky2015',
+    short: 'Kaminsky et al. (2015) — FRIEND',
+    authors: 'Kaminsky, L. A., Arena, R., & Myers, J.',
+    year: 2015,
+    title: 'Reference Standards for Cardiorespiratory Fitness Measured With Cardiopulmonary Exercise Testing: Data From the FRIEND Registry',
+    journal: 'Mayo Clinic Proceedings, 90(11), 1515–1523',
+    doi: '10.1016/j.mayocp.2015.07.026',
+    url: 'https://doi.org/10.1016/j.mayocp.2015.07.026',
+    noteTr: '7.783 sağlıklı yetişkinin CPET verilerinden yaş ve cinsiyete göre kardiyorespiratuar zindelik (VO₂max) referans dilimleri.',
+    noteEn: 'Age- and sex-stratified cardiorespiratory fitness (VO₂max) CPET reference standards across 7,783 healthy adults.'
+  },
+  zaccaro2018: {
+    id: 'zaccaro2018',
+    short: 'Zaccaro et al. (2018) — Slow Breathing',
+    authors: 'Zaccaro, A., Piarulli, A., Laurino, M., et al.',
+    year: 2018,
+    title: 'How Breath-Control Can Change Your Life: A Systematic Review on Psycho-Physiological Correlates of Slow Breathing',
+    journal: 'Frontiers in Human Neuroscience, 12, 353',
+    doi: '10.3389/fnhum.2018.00353',
+    url: 'https://doi.org/10.3389/fnhum.2018.00353',
+    noteTr: 'Dakikada ~6 nefes (0.1 Hz) yavaş solunum, vagal tonusu / HRV’yi ve solunumsal sinüs aritmisini (RSA) akut olarak artırır.',
+    noteEn: 'Slow breathing (~6 breaths/min, 0.1 Hz) acutely enhances vagal tone, HRV, and respiratory sinus arrhythmia (RSA).'
   }
 };
 

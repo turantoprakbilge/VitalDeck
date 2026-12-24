@@ -26,6 +26,7 @@ export function buildAcademicDemoDataset() {
   const workouts = [];
   const hrvSamples = [];
   const skinTempDeltas = [];
+  const heartRateSamples = [];
   const journal = [];
   const ORIGIN = 'demo-synthetic';
 
@@ -79,8 +80,43 @@ export function buildAcademicDemoDataset() {
       elevationMeters: Math.round(hardDay ? 90 + rng() * 120 : 20 + rng() * 35),
       vo2Max: i % 7 === 0 ? vo2Max : null,
       weightKg: i % 3 === 0 ? Number((76.8 + (rng() - 0.5) * 0.8).toFixed(1)) : null,
+      bodyFatPct: i % 7 === 0 ? Number((16.2 + (rng() - 0.5) * 0.6).toFixed(1)) : null,
+      floors: Math.round(hardDay ? 14 + rng() * 10 : 5 + rng() * 7),
+      hydrationMl: Math.round(1800 + rng() * 1100),
+      systolicMmHg: i % 5 === 0 ? Math.round(116 + rng() * 8) : null,
+      diastolicMmHg: i % 5 === 0 ? Math.round(74 + rng() * 6) : null,
       origins: [ORIGIN]
     });
+
+    // Intraday 24h HR curve for last 3 days (for Fitbit/WHOOP stress & timeline demo)
+    if (i <= 2) {
+      for (let hr = 0; hr < 24; hr++) {
+        for (const min of [0, 30]) {
+          const dt = new Date(d.getTime() + (hr * 60 + min) * 60000);
+          let bpm = restingHr + 6;
+          if (hr < 7) bpm = restingHr + 1 + Math.sin(hr) * 2;
+          else if (hr >= 18 && hr < 19 && hardDay) bpm = restingHr + 86 + (rng() - 0.5) * 14;
+          else if (hr >= 9 && hr <= 17) bpm = restingHr + 14 + (rng() * 14) + (lateCaffeine && hr >= 14 ? 9 : 0);
+          else bpm = restingHr + 10 + rng() * 8;
+          heartRateSamples.push({ time: dt.toISOString(), bpm: Math.round(bpm), source: ORIGIN });
+        }
+      }
+    }
+
+    // Add 2 afternoon naps to demonstrate separate nap tracking
+    if (i === 1 || i === 10) {
+      const napStart = new Date(d.getTime() + 14 * 3600000);
+      const napEnd = new Date(napStart.getTime() + 35 * 60000);
+      sleepSessions.push({
+        startTime: napStart.toISOString(),
+        endTime: napEnd.toISOString(),
+        stages: [
+          { startTime: napStart.toISOString(), endTime: new Date(napStart.getTime() + 30 * 60000).toISOString(), stage: 'light' },
+          { startTime: new Date(napStart.getTime() + 30 * 60000).toISOString(), endTime: napEnd.toISOString(), stage: 'awake' }
+        ],
+        source: ORIGIN
+      });
+    }
 
     hrvSamples.push({ time: `${dateStr}T04:15:00`, rmssdMs: hrvRmssdMs, source: ORIGIN });
     skinTempDeltas.push({ time: `${dateStr}T03:30:00`, deltaC: skinTempDeltaC, baselineC: 36.1, source: ORIGIN });
@@ -164,6 +200,7 @@ export function buildAcademicDemoDataset() {
       date: dateStr,
       tags,
       rpe: hardDay ? 7 : (immuneEvent ? 8 : 3),
+      morningFeeling: immuneEvent ? 2 : (prevAlcohol ? 3 : 4),
       note: immuneEvent ? 'Hafif kırgınlık / boğaz ağrısı (sentetik senaryo)' : ''
     });
   }
@@ -174,7 +211,7 @@ export function buildAcademicDemoDataset() {
     sleepSessions,
     dailyMetrics,
     workouts,
-    heartRateSamples: [],
+    heartRateSamples,
     hrvSamples,
     skinTempDeltas,
     journal

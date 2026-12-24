@@ -45,27 +45,27 @@ class HealthConnectPlugin : Plugin() {
             HealthPermission.getReadPermission(OxygenSaturationRecord::class),
             HealthPermission.getReadPermission(RespiratoryRateRecord::class),
             HealthPermission.getReadPermission(SkinTemperatureRecord::class),
+            HealthPermission.getReadPermission(BodyTemperatureRecord::class),
             HealthPermission.getReadPermission(StepsRecord::class),
             HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
             HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
             HealthPermission.getReadPermission(DistanceRecord::class),
             HealthPermission.getReadPermission(ElevationGainedRecord::class),
+            HealthPermission.getReadPermission(FloorsClimbedRecord::class),
             HealthPermission.getReadPermission(ExerciseSessionRecord::class),
             HealthPermission.getReadPermission(Vo2MaxRecord::class),
             HealthPermission.getReadPermission(WeightRecord::class),
-            HealthPermission.getReadPermission(BodyFatRecord::class)
+            HealthPermission.getReadPermission(BodyFatRecord::class),
+            HealthPermission.getReadPermission(BloodPressureRecord::class),
+            HealthPermission.getReadPermission(HydrationRecord::class),
+            HealthPermission.getReadPermission(BasalMetabolicRateRecord::class)
         )
 
         @JvmStatic
-        fun attachLauncher(l: ActivityResultLauncher<Set<String>>) {
-            launcher = l
-        }
+        fun attachLauncher(l: ActivityResultLauncher<Set<String>>) { launcher = l }
 
         @JvmStatic
-        fun detachLauncher() {
-            launcher = null
-            pendingCall = null
-        }
+        fun detachLauncher() { launcher = null; pendingCall = null }
 
         @JvmStatic
         fun onPermissionsResult(granted: Set<String>) {
@@ -85,16 +85,11 @@ class HealthConnectPlugin : Plugin() {
         try {
             if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY)
                 == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
-            ) {
-                perms.add("android.permission.health.READ_HEALTH_DATA_HISTORY")
-            }
+            ) perms.add("android.permission.health.READ_HEALTH_DATA_HISTORY")
             if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND)
                 == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
-            ) {
-                perms.add("android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND")
-            }
-        } catch (_: Exception) {
-        }
+            ) perms.add("android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND")
+        } catch (_: Exception) {}
         return perms
     }
 
@@ -102,12 +97,11 @@ class HealthConnectPlugin : Plugin() {
     fun getStatus(call: PluginCall) {
         val status = HealthConnectClient.getSdkStatus(context, PROVIDER_PKG)
         val out = JSObject()
-        val sdkLabel = when (status) {
+        out.put("sdkStatus", when (status) {
             HealthConnectClient.SDK_AVAILABLE -> "AVAILABLE"
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "UPDATE_REQUIRED"
             else -> "UNAVAILABLE"
-        }
-        out.put("sdkStatus", sdkLabel)
+        })
         out.put("available", status == HealthConnectClient.SDK_AVAILABLE)
         if (status != HealthConnectClient.SDK_AVAILABLE) {
             out.put("permissionsGranted", 0)
@@ -140,26 +134,20 @@ class HealthConnectPlugin : Plugin() {
         val status = HealthConnectClient.getSdkStatus(context, PROVIDER_PKG)
         if (status == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) {
             val uri = Uri.parse("market://details?id=$PROVIDER_PKG&url=healthconnect%3A%2F%2Fonboarding")
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                setPackage("com.android.vending")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
             try {
-                context.startActivity(intent)
-            } catch (_: Exception) {
-            }
-            call.reject("Health Connect update required. Opening Play Store.")
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri).apply {
+                    setPackage("com.android.vending")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            } catch (_: Exception) {}
+            call.reject("Health Connect update required.")
             return
         }
         if (status != HealthConnectClient.SDK_AVAILABLE) {
-            call.reject("Health Connect is unavailable on this device.")
+            call.reject("Health Connect unavailable.")
             return
         }
-        val activeLauncher = launcher
-        if (activeLauncher == null) {
-            call.reject("Permission launcher not attached.")
-            return
-        }
+        val activeLauncher = launcher ?: run { call.reject("Launcher not attached."); return }
         val client = HealthConnectClient.getOrCreate(context)
         val perms = buildRequestedPermissionSet(client)
         pendingCall = call
@@ -168,7 +156,7 @@ class HealthConnectPlugin : Plugin() {
                 activeLauncher.launch(perms)
             } catch (e: Exception) {
                 pendingCall = null
-                call.reject("Failed to launch permission prompt: ${e.message}")
+                call.reject("Permission prompt error: ${e.message}")
             }
         }
     }
@@ -193,7 +181,13 @@ class HealthConnectPlugin : Plugin() {
 
     @PluginMethod
     fun openOHealth(call: PluginCall) {
-        val candidates = listOf("com.heytap.health", "com.oppo.health", "com.oneplus.health")
+        // Fixed: include com.heytap.health.international for global Oppo Watch X3!
+        val candidates = listOf(
+            "com.heytap.health.international",
+            "com.heytap.health",
+            "com.oppo.health",
+            "com.oneplus.health"
+        )
         for (pkg in candidates) {
             val launch = context.packageManager.getLaunchIntentForPackage(pkg)
             if (launch != null) {
@@ -206,30 +200,33 @@ class HealthConnectPlugin : Plugin() {
         call.resolve(JSObject().put("opened", false).put("error", "OHealth not installed"))
     }
 
-    private suspend fun <T : Record> safeReadAll(
+    private suspend fun <T : Record> safeReadWithDiag(
         client: HealthConnectClient,
         cls: kotlin.reflect.KClass<T>,
+        perm: String,
+        granted: Set<String>,
+        diag: JSObject,
+        diagKey: String,
         filter: TimeRangeFilter,
-        maxPages: Int = 6
+        maxPages: Int = 8
     ): List<T> {
+        if (!granted.contains(perm)) {
+            diag.put(diagKey, JSObject().put("status", "DENIED").put("count", 0))
+            return emptyList()
+        }
         val out = mutableListOf<T>()
         var token: String? = null
         var page = 0
         try {
             do {
-                val req = ReadRecordsRequest(
-                    recordType = cls,
-                    timeRangeFilter = filter,
-                    pageSize = 1000,
-                    pageToken = token
-                )
-                val resp = client.readRecords(req)
+                val resp = client.readRecords(ReadRecordsRequest(cls, timeRangeFilter = filter, pageSize = 1000, pageToken = token))
                 out.addAll(resp.records)
                 token = resp.pageToken
                 page++
             } while (token != null && page < maxPages)
-        } catch (_: Exception) {
-            // Skip ungranted or unsupported OEM record type without failing full sync
+            diag.put(diagKey, JSObject().put("status", if (out.isNotEmpty()) "OK" else "EMPTY_SOURCE").put("count", out.size))
+        } catch (e: Exception) {
+            diag.put(diagKey, JSObject().put("status", "ERROR").put("count", 0).put("error", e.message ?: ""))
         }
         return out
     }
@@ -246,14 +243,14 @@ class HealthConnectPlugin : Plugin() {
     }
 
     private fun exerciseName(type: Int): String = when (type) {
-        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING -> "running"
+        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
         ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL -> "running"
         ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> "walking"
-        ExerciseSessionRecord.EXERCISE_TYPE_BIKING -> "cycling"
+        ExerciseSessionRecord.EXERCISE_TYPE_BIKING,
         ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY -> "cycling"
-        ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL -> "swimming"
+        ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL,
         ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_OPEN_WATER -> "swimming"
-        ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING -> "strength"
+        ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING,
         ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING -> "strength"
         ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING -> "hiit"
         ExerciseSessionRecord.EXERCISE_TYPE_HIKING -> "hiking"
@@ -264,7 +261,7 @@ class HealthConnectPlugin : Plugin() {
 
     @PluginMethod
     fun syncAll(call: PluginCall) {
-        val days = call.getInt("days", 45)?.coerceIn(7, 365) ?: 45
+        val days = call.getInt("days", 90)?.coerceIn(7, 365) ?: 90
         val status = HealthConnectClient.getSdkStatus(context, PROVIDER_PKG)
         if (status != HealthConnectClient.SDK_AVAILABLE) {
             call.reject("Health Connect unavailable")
@@ -274,12 +271,14 @@ class HealthConnectPlugin : Plugin() {
         scope.launch {
             try {
                 val client = HealthConnectClient.getOrCreate(context)
+                val granted = client.permissionController.getGrantedPermissions()
                 val now = Instant.now()
                 val start = now.minus(days.toLong(), ChronoUnit.DAYS)
                 val zone = ZoneId.systemDefault()
                 val filter = TimeRangeFilter.between(start, now)
-
+                val diag = JSObject()
                 val dailyMap = mutableMapOf<String, JSObject>()
+
                 fun ensureDay(date: String, origin: String?): JSObject {
                     val obj = dailyMap.getOrPut(date) {
                         JSObject().put("date", date).put("origins", JSArray())
@@ -297,99 +296,177 @@ class HealthConnectPlugin : Plugin() {
                 }
                 fun dateOf(instant: Instant): String = instant.atZone(zone).toLocalDate().toString()
 
-                // 1) Aggregated Steps per local day (avoids double-counting across OHealth + Android sensor)
-                try {
-                    val startLocal = LocalDateTime.ofInstant(start, zone).toLocalDate().atStartOfDay()
-                    val endLocal = LocalDateTime.ofInstant(now, zone)
+                val startLocal = LocalDateTime.ofInstant(start, zone).toLocalDate().atStartOfDay()
+                val endLocal = LocalDateTime.ofInstant(now, zone)
+                val localFilter = TimeRangeFilter.between(startLocal, endLocal)
+
+                // Separate aggregate calls so one denied permission NEVER cancels the other metrics!
+                suspend fun aggDaily(metricName: String, perm: String, apply: suspend () -> Unit) {
+                    if (!granted.contains(perm)) {
+                        diag.put(metricName, JSObject().put("status", "DENIED").put("count", 0))
+                        return
+                    }
+                    try { apply() } catch (e: Exception) {
+                        diag.put(metricName, JSObject().put("status", "ERROR").put("count", 0).put("error", e.message ?: ""))
+                    }
+                }
+
+                aggDaily("steps", HealthPermission.getReadPermission(StepsRecord::class)) {
+                    var cnt = 0
                     val buckets = client.aggregateGroupByPeriod(
-                        AggregateGroupByPeriodRequest(
-                            metrics = setOf(StepsRecord.COUNT_TOTAL, ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL, TotalCaloriesBurnedRecord.ENERGY_TOTAL, DistanceRecord.DISTANCE_TOTAL, ElevationGainedRecord.ELEVATION_GAINED_TOTAL),
-                            timeRangeFilter = TimeRangeFilter.between(startLocal, endLocal),
-                            timeRangeSlicer = Period.ofDays(1)
-                        )
+                        AggregateGroupByPeriodRequest(setOf(StepsRecord.COUNT_TOTAL), localFilter, Period.ofDays(1))
                     )
                     for (b in buckets) {
-                        val dStr = b.startTime.toLocalDate().toString()
-                        val origins = b.result.dataOrigins.map { it.packageName }.firstOrNull() ?: "health-connect"
-                        val day = ensureDay(dStr, origins)
-                        b.result[StepsRecord.COUNT_TOTAL]?.let { day.put("steps", it) }
-                        b.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { day.put("activeKcal", it.inKilocalories.toInt()) }
-                        b.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.let { day.put("totalKcal", it.inKilocalories.toInt()) }
-                        b.result[DistanceRecord.DISTANCE_TOTAL]?.let { day.put("distanceMeters", it.inMeters.toInt()) }
-                        b.result[ElevationGainedRecord.ELEVATION_GAINED_TOTAL]?.let { day.put("elevationMeters", it.inMeters.toInt()) }
+                        val v = b.result[StepsRecord.COUNT_TOTAL] ?: continue
+                        val orig = b.result.dataOrigins.firstOrNull()?.packageName ?: "health-connect"
+                        ensureDay(b.startTime.toLocalDate().toString(), orig).put("steps", v)
+                        cnt++
                     }
-                } catch (_: Exception) {
+                    diag.put("steps", JSObject().put("status", if (cnt > 0) "OK" else "EMPTY_SOURCE").put("count", cnt))
                 }
 
-                // 2) Resting Heart Rate (latest per day)
-                safeReadAll(client, RestingHeartRateRecord::class, filter).forEach { r ->
-                    ensureDay(dateOf(r.time), r.metadata.dataOrigin.packageName).put("restingHr", r.beatsPerMinute.toDouble())
+                aggDaily("activeKcal", HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class)) {
+                    var cnt = 0
+                    val buckets = client.aggregateGroupByPeriod(
+                        AggregateGroupByPeriodRequest(setOf(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL), localFilter, Period.ofDays(1))
+                    )
+                    for (b in buckets) {
+                        val v = b.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories ?: continue
+                        val orig = b.result.dataOrigins.firstOrNull()?.packageName ?: "health-connect"
+                        ensureDay(b.startTime.toLocalDate().toString(), orig).put("activeKcal", v.toInt())
+                        cnt++
+                    }
+                    diag.put("activeKcal", JSObject().put("status", if (cnt > 0) "OK" else "EMPTY_SOURCE").put("count", cnt))
                 }
 
-                // 3) SpO2 (average per day)
-                val spo2Groups = safeReadAll(client, OxygenSaturationRecord::class, filter).groupBy { dateOf(it.time) }
-                spo2Groups.forEach { (d, list) ->
+                aggDaily("totalKcal", HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class)) {
+                    var cnt = 0
+                    val buckets = client.aggregateGroupByPeriod(
+                        AggregateGroupByPeriodRequest(setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL), localFilter, Period.ofDays(1))
+                    )
+                    for (b in buckets) {
+                        val v = b.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories ?: continue
+                        val orig = b.result.dataOrigins.firstOrNull()?.packageName ?: "health-connect"
+                        ensureDay(b.startTime.toLocalDate().toString(), orig).put("totalKcal", v.toInt())
+                        cnt++
+                    }
+                    diag.put("totalKcal", JSObject().put("status", if (cnt > 0) "OK" else "EMPTY_SOURCE").put("count", cnt))
+                }
+
+                aggDaily("distance", HealthPermission.getReadPermission(DistanceRecord::class)) {
+                    val buckets = client.aggregateGroupByPeriod(
+                        AggregateGroupByPeriodRequest(setOf(DistanceRecord.DISTANCE_TOTAL), localFilter, Period.ofDays(1))
+                    )
+                    for (b in buckets) {
+                        val v = b.result[DistanceRecord.DISTANCE_TOTAL]?.inMeters ?: continue
+                        val orig = b.result.dataOrigins.firstOrNull()?.packageName ?: "health-connect"
+                        ensureDay(b.startTime.toLocalDate().toString(), orig).put("distanceMeters", v.toInt())
+                    }
+                }
+
+                aggDaily("elevation", HealthPermission.getReadPermission(ElevationGainedRecord::class)) {
+                    val buckets = client.aggregateGroupByPeriod(
+                        AggregateGroupByPeriodRequest(setOf(ElevationGainedRecord.ELEVATION_GAINED_TOTAL), localFilter, Period.ofDays(1))
+                    )
+                    for (b in buckets) {
+                        val v = b.result[ElevationGainedRecord.ELEVATION_GAINED_TOTAL]?.inMeters ?: continue
+                        val orig = b.result.dataOrigins.firstOrNull()?.packageName ?: "health-connect"
+                        ensureDay(b.startTime.toLocalDate().toString(), orig).put("elevationMeters", v.toInt())
+                    }
+                }
+
+                aggDaily("floors", HealthPermission.getReadPermission(FloorsClimbedRecord::class)) {
+                    val buckets = client.aggregateGroupByPeriod(
+                        AggregateGroupByPeriodRequest(setOf(FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL), localFilter, Period.ofDays(1))
+                    )
+                    for (b in buckets) {
+                        val v = b.result[FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL] ?: continue
+                        val orig = b.result.dataOrigins.firstOrNull()?.packageName ?: "health-connect"
+                        ensureDay(b.startTime.toLocalDate().toString(), orig).put("floors", v.toInt())
+                    }
+                }
+
+                aggDaily("hydration", HealthPermission.getReadPermission(HydrationRecord::class)) {
+                    val buckets = client.aggregateGroupByPeriod(
+                        AggregateGroupByPeriodRequest(setOf(HydrationRecord.VOLUME_TOTAL), localFilter, Period.ofDays(1))
+                    )
+                    for (b in buckets) {
+                        val v = b.result[HydrationRecord.VOLUME_TOTAL]?.inMilliliters ?: continue
+                        val orig = b.result.dataOrigins.firstOrNull()?.packageName ?: "health-connect"
+                        ensureDay(b.startTime.toLocalDate().toString(), orig).put("hydrationMl", v.toInt())
+                    }
+                }
+
+                // Instant & Interval Records with explicit per-metric diagnostics
+                safeReadWithDiag(client, RestingHeartRateRecord::class, HealthPermission.getReadPermission(RestingHeartRateRecord::class), granted, diag, "restingHr", filter)
+                    .forEach { r -> ensureDay(dateOf(r.time), r.metadata.dataOrigin.packageName).put("restingHr", r.beatsPerMinute.toDouble()) }
+
+                val spo2List = safeReadWithDiag(client, OxygenSaturationRecord::class, HealthPermission.getReadPermission(OxygenSaturationRecord::class), granted, diag, "spo2", filter)
+                spo2List.groupBy { dateOf(it.time) }.forEach { (d, list) ->
                     val avg = list.map { it.percentage.value }.average()
                     ensureDay(d, list.first().metadata.dataOrigin.packageName).put("spo2Pct", Math.round(avg * 10.0) / 10.0)
                 }
 
-                // 4) Respiratory Rate (average per day)
-                val respGroups = safeReadAll(client, RespiratoryRateRecord::class, filter).groupBy { dateOf(it.time) }
-                respGroups.forEach { (d, list) ->
+                val respList = safeReadWithDiag(client, RespiratoryRateRecord::class, HealthPermission.getReadPermission(RespiratoryRateRecord::class), granted, diag, "respiratoryRate", filter)
+                respList.groupBy { dateOf(it.time) }.forEach { (d, list) ->
                     val avg = list.map { it.rate }.average()
                     ensureDay(d, list.first().metadata.dataOrigin.packageName).put("respiratoryRate", Math.round(avg * 10.0) / 10.0)
                 }
 
-                // 5) VO2 Max, Weight, Body Fat
-                safeReadAll(client, Vo2MaxRecord::class, filter).forEach { r ->
-                    ensureDay(dateOf(r.time), r.metadata.dataOrigin.packageName).put("vo2Max", Math.round(r.vo2MillilitersPerMinuteKilogram * 10.0) / 10.0)
-                }
-                safeReadAll(client, WeightRecord::class, filter).forEach { r ->
-                    ensureDay(dateOf(r.time), r.metadata.dataOrigin.packageName).put("weightKg", Math.round(r.weight.inKilograms * 10.0) / 10.0)
-                }
-                safeReadAll(client, BodyFatRecord::class, filter).forEach { r ->
-                    ensureDay(dateOf(r.time), r.metadata.dataOrigin.packageName).put("bodyFatPct", Math.round(r.percentage.value * 10.0) / 10.0)
-                }
+                safeReadWithDiag(client, Vo2MaxRecord::class, HealthPermission.getReadPermission(Vo2MaxRecord::class), granted, diag, "vo2Max", filter)
+                    .forEach { r -> ensureDay(dateOf(r.time), r.metadata.dataOrigin.packageName).put("vo2Max", Math.round(r.vo2MillilitersPerMinuteKilogram * 10.0) / 10.0) }
 
-                // 6) HRV (RMSSD) samples
+                safeReadWithDiag(client, WeightRecord::class, HealthPermission.getReadPermission(WeightRecord::class), granted, diag, "weight", filter)
+                    .forEach { r -> ensureDay(dateOf(r.time), r.metadata.dataOrigin.packageName).put("weightKg", Math.round(r.weight.inKilograms * 10.0) / 10.0) }
+
+                safeReadWithDiag(client, BodyFatRecord::class, HealthPermission.getReadPermission(BodyFatRecord::class), granted, diag, "bodyFat", filter)
+                    .forEach { r -> ensureDay(dateOf(r.time), r.metadata.dataOrigin.packageName).put("bodyFatPct", Math.round(r.percentage.value * 10.0) / 10.0) }
+
+                safeReadWithDiag(client, BloodPressureRecord::class, HealthPermission.getReadPermission(BloodPressureRecord::class), granted, diag, "bloodPressure", filter)
+                    .forEach { r ->
+                        val day = ensureDay(dateOf(r.time), r.metadata.dataOrigin.packageName)
+                        day.put("systolicMmHg", r.systolic.inMillimetersOfMercury.toInt())
+                        day.put("diastolicMmHg", r.diastolic.inMillimetersOfMercury.toInt())
+                    }
+
+                // HRV (RMSSD)
                 val hrvArr = JSArray()
-                safeReadAll(client, HeartRateVariabilityRmssdRecord::class, filter).forEach { r ->
-                    val o = JSObject()
-                    o.put("time", r.time.toString())
-                    o.put("rmssdMs", r.heartRateVariabilityMillis)
-                    o.put("source", r.metadata.dataOrigin.packageName)
-                    hrvArr.put(o)
-                }
+                safeReadWithDiag(client, HeartRateVariabilityRmssdRecord::class, HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class), granted, diag, "hrv", filter)
+                    .forEach { r ->
+                        hrvArr.put(JSObject().put("time", r.time.toString()).put("rmssdMs", r.heartRateVariabilityMillis).put("source", r.metadata.dataOrigin.packageName))
+                    }
 
-                // 7) Skin Temperature Deltas
+                // Skin Temperature + Body Temperature fallback check
                 val tempArr = JSArray()
-                safeReadAll(client, SkinTemperatureRecord::class, filter).forEach { r ->
-                    val origin = r.metadata.dataOrigin.packageName
+                val skinList = safeReadWithDiag(client, SkinTemperatureRecord::class, HealthPermission.getReadPermission(SkinTemperatureRecord::class), granted, diag, "skinTemp", filter)
+                skinList.forEach { r ->
+                    val orig = r.metadata.dataOrigin.packageName
                     val baseC = r.baseline?.inCelsius
                     for (delta in r.deltas) {
-                        val o = JSObject()
-                        o.put("time", delta.time.toString())
-                        o.put("deltaC", delta.delta.inCelsius)
+                        val o = JSObject().put("time", delta.time.toString()).put("deltaC", delta.delta.inCelsius).put("source", orig)
                         if (baseC != null) o.put("baselineC", baseC)
-                        o.put("source", origin)
                         tempArr.put(o)
                     }
                 }
+                val bodyTempList = safeReadWithDiag(client, BodyTemperatureRecord::class, HealthPermission.getReadPermission(BodyTemperatureRecord::class), granted, diag, "bodyTemp", filter)
+                if (tempArr.length() == 0 && bodyTempList.isNotEmpty()) {
+                    val avg = bodyTempList.map { it.temperature.inCelsius }.average()
+                    bodyTempList.forEach { r ->
+                        tempArr.put(JSObject().put("time", r.time.toString()).put("deltaC", Math.round((r.temperature.inCelsius - avg) * 100.0) / 100.0).put("baselineC", Math.round(avg * 10.0) / 10.0).put("source", r.metadata.dataOrigin.packageName))
+                    }
+                }
 
-                // 8) Heart Rate samples (last 14 days bounded for fast JSON serialization)
-                val hrStart = now.minus(14, ChronoUnit.DAYS)
-                val hrRecords = safeReadAll(client, HeartRateRecord::class, TimeRangeFilter.between(hrStart, now), maxPages = 4)
+                // Heart Rate samples (last 21 days, up to 12,000 points stored safely in IndexedDB)
+                val hrStart = now.minus(21, ChronoUnit.DAYS)
+                val hrRecords = safeReadWithDiag(client, HeartRateRecord::class, HealthPermission.getReadPermission(HeartRateRecord::class), granted, diag, "heartRate", TimeRangeFilter.between(hrStart, now), maxPages = 6)
                 val allHr = mutableListOf<Triple<Instant, Long, String>>()
                 for (rec in hrRecords) {
                     val origin = rec.metadata.dataOrigin.packageName
-                    for (s in rec.samples) {
-                        allHr.add(Triple(s.time, s.beatsPerMinute, origin))
-                    }
+                    for (s in rec.samples) allHr.add(Triple(s.time, s.beatsPerMinute, origin))
                 }
                 allHr.sortBy { it.first }
                 val hrArr = JSArray()
-                // Downsample gently if > 6000 points
-                val step = if (allHr.size > 6000) allHr.size / 6000 else 1
+                val step = if (allHr.size > 12000) allHr.size / 12000 else 1
                 var i = 0
                 while (i < allHr.size) {
                     val item = allHr[i]
@@ -397,67 +474,65 @@ class HealthConnectPlugin : Plugin() {
                     i += step
                 }
 
-                // 9) Sleep Sessions + Stages + matched nocturnal HR curve
+                // Sleep Sessions + Stages + matched nocturnal HR curve
                 val sleepArr = JSArray()
-                safeReadAll(client, SleepSessionRecord::class, filter).forEach { s ->
-                    val o = JSObject()
-                    o.put("startTime", s.startTime.toString())
-                    o.put("endTime", s.endTime.toString())
-                    o.put("source", s.metadata.dataOrigin.packageName)
-                    val stagesArr = JSArray()
-                    s.stages.forEach { st ->
-                        stagesArr.put(
-                            JSObject()
-                                .put("startTime", st.startTime.toString())
-                                .put("endTime", st.endTime.toString())
-                                .put("stage", sleepStageName(st.stage))
-                        )
-                    }
-                    o.put("stages", stagesArr)
-                    val sleepHr = allHr.filter { !it.first.isBefore(s.startTime) && !it.first.isAfter(s.endTime) }
-                    if (sleepHr.isNotEmpty()) {
-                        val sHrArr = JSArray()
-                        val sStep = if (sleepHr.size > 48) sleepHr.size / 48 else 1
-                        var k = 0
-                        while (k < sleepHr.size) {
-                            val pt = sleepHr[k]
-                            sHrArr.put(JSObject().put("time", pt.first.toString()).put("bpm", pt.second))
-                            k += sStep
+                var totalStages = 0
+                safeReadWithDiag(client, SleepSessionRecord::class, HealthPermission.getReadPermission(SleepSessionRecord::class), granted, diag, "sleepSessions", filter)
+                    .forEach { s ->
+                        val o = JSObject().put("startTime", s.startTime.toString()).put("endTime", s.endTime.toString()).put("source", s.metadata.dataOrigin.packageName)
+                        val stagesArr = JSArray()
+                        s.stages.forEach { st ->
+                            stagesArr.put(JSObject().put("startTime", st.startTime.toString()).put("endTime", st.endTime.toString()).put("stage", sleepStageName(st.stage)))
+                            totalStages++
                         }
-                        o.put("hrSamples", sHrArr)
+                        o.put("stages", stagesArr)
+                        val sleepHr = allHr.filter { !it.first.isBefore(s.startTime) && !it.first.isAfter(s.endTime) }
+                        if (sleepHr.isNotEmpty()) {
+                            val sHrArr = JSArray()
+                            val sStep = if (sleepHr.size > 48) sleepHr.size / 48 else 1
+                            var k = 0
+                            while (k < sleepHr.size) {
+                                val pt = sleepHr[k]
+                                sHrArr.put(JSObject().put("time", pt.first.toString()).put("bpm", pt.second))
+                                k += sStep
+                            }
+                            o.put("hrSamples", sHrArr)
+                        }
+                        sleepArr.put(o)
                     }
-                    sleepArr.put(o)
-                }
+                diag.put("sleepStages", JSObject().put("status", if (totalStages > 0) "OK" else "EMPTY_SOURCE").put("count", totalStages))
 
-                // 10) Exercise Sessions + matched average/max HR
+                // Exercise Sessions + matched HR
                 val workoutArr = JSArray()
-                safeReadAll(client, ExerciseSessionRecord::class, filter).forEach { w ->
-                    val durMin = ChronoUnit.MINUTES.between(w.startTime, w.endTime).coerceAtLeast(1)
-                    val o = JSObject()
-                    o.put("startTime", w.startTime.toString())
-                    o.put("endTime", w.endTime.toString())
-                    o.put("durationMin", durMin)
-                    o.put("type", exerciseName(w.exerciseType))
-                    o.put("title", w.title ?: exerciseName(w.exerciseType).replaceFirstChar { it.uppercase() })
-                    o.put("source", w.metadata.dataOrigin.packageName)
-                    val wkHr = allHr.filter { !it.first.isBefore(w.startTime) && !it.first.isAfter(w.endTime) }
-                    if (wkHr.isNotEmpty()) {
-                        o.put("avgHr", Math.round(wkHr.map { it.second }.average()))
-                        o.put("maxHr", wkHr.maxOf { it.second })
+                safeReadWithDiag(client, ExerciseSessionRecord::class, HealthPermission.getReadPermission(ExerciseSessionRecord::class), granted, diag, "workouts", filter)
+                    .forEach { w ->
+                        val durMin = ChronoUnit.MINUTES.between(w.startTime, w.endTime).coerceAtLeast(1)
+                        val o = JSObject()
+                            .put("startTime", w.startTime.toString())
+                            .put("endTime", w.endTime.toString())
+                            .put("durationMin", durMin)
+                            .put("type", exerciseName(w.exerciseType))
+                            .put("title", w.title ?: exerciseName(w.exerciseType).replaceFirstChar { it.uppercase() })
+                            .put("source", w.metadata.dataOrigin.packageName)
+                        val wkHr = allHr.filter { !it.first.isBefore(w.startTime) && !it.first.isAfter(w.endTime) }
+                        if (wkHr.isNotEmpty()) {
+                            o.put("avgHr", Math.round(wkHr.map { it.second }.average()))
+                            o.put("maxHr", wkHr.maxOf { it.second })
+                        }
+                        workoutArr.put(o)
                     }
-                    workoutArr.put(o)
-                }
 
                 val dailyArr = JSArray()
                 dailyMap.keys.sorted().forEach { dailyArr.put(dailyMap[it]) }
 
                 val result = JSObject()
-                result.put("dailyMetrics", dailyArr)
-                result.put("sleepSessions", sleepArr)
-                result.put("workouts", workoutArr)
-                result.put("hrvSamples", hrvArr)
-                result.put("skinTempDeltas", tempArr)
-                result.put("heartRateSamples", hrArr)
+                    .put("dailyMetrics", dailyArr)
+                    .put("sleepSessions", sleepArr)
+                    .put("workouts", workoutArr)
+                    .put("hrvSamples", hrvArr)
+                    .put("skinTempDeltas", tempArr)
+                    .put("heartRateSamples", hrArr)
+                    .put("diagnostics", diag)
                 call.resolve(result)
             } catch (e: Exception) {
                 call.reject("Health Connect sync failed: ${e.message}")

@@ -3,6 +3,7 @@
  * Zero black-box fabrication: every metric returns `null` when required input
  * signals are absent, and exposes formula, baseline stats, and citation keys.
  */
+import { localDateKey } from './schema.js';
 
 export function mean(arr) {
   const vals = arr.filter((x) => Number.isFinite(x));
@@ -192,11 +193,17 @@ export function analyzeSleepSession(session, targetSleepHours = 7.5) {
   }
 
   const hasStageBreakdown = (deepMin + remMin + lightMin) > 0;
+  const hasAwakeStageData = stages.some((st) => {
+    const type = String(st.stage || '').toLowerCase();
+    return type === 'deep' || type === 'rem' || type === 'light' || type === 'awake' || type === 'awake_in_bed' || type === 'out_of_bed';
+  });
   const tstMin = hasStageBreakdown
     ? deepMin + remMin + lightMin + unknownSleepMin
     : Math.max(0, tibMin - awakeMin);
 
-  const efficiencyPct = tibMin > 0 ? Math.min(100, (tstMin / tibMin) * 100) : null;
+  // CRITICAL: Without stage / awake-time data from OHealth, Sleep Efficiency CANNOT be measured!
+  // Never fabricate 100.0% efficiency when stages are absent.
+  const efficiencyPct = hasAwakeStageData && tibMin > 0 ? Math.min(100, (tstMin / tibMin) * 100) : null;
   const deepPct = hasStageBreakdown && tstMin > 0 ? (deepMin / tstMin) * 100 : null;
   const remPct = hasStageBreakdown && tstMin > 0 ? (remMin / tstMin) * 100 : null;
   const lightPct = hasStageBreakdown && tstMin > 0 ? (lightMin / tstMin) * 100 : null;
@@ -212,7 +219,7 @@ export function analyzeSleepSession(session, targetSleepHours = 7.5) {
   const targetMin = Math.max(360, Math.min(600, targetSleepHours * 60));
   const durScore = Math.max(0, Math.min(100, (tstMin / targetMin) * 100));
   const effScore = efficiencyPct != null ? Math.max(0, Math.min(100, ((efficiencyPct - 65) / 30) * 100)) : null;
-  const wasoScore = stages.length > 0 ? Math.max(0, Math.min(100, 100 - Math.max(0, awakeMin - 10) * 1.6)) : null;
+  const wasoScore = hasAwakeStageData ? Math.max(0, Math.min(100, 100 - Math.max(0, awakeMin - 10) * 1.6)) : null;
   let stageScore = null;
   if (hasStageBreakdown && deepPct != null && remPct != null) {
     // Reference adult ranges: Deep ~13–23%, REM ~20–25%
@@ -262,6 +269,7 @@ export function analyzeSleepSession(session, targetSleepHours = 7.5) {
     awakeMin: Math.round(awakeMin),
     unknownSleepMin: Math.round(unknownSleepMin),
     hasStageBreakdown,
+    hasAwakeStageData,
     efficiencyPct: efficiencyPct != null ? Number(efficiencyPct.toFixed(1)) : null,
     deepPct: deepPct != null ? Number(deepPct.toFixed(1)) : null,
     remPct: remPct != null ? Number(remPct.toFixed(1)) : null,
@@ -277,9 +285,9 @@ export function analyzeSleepSession(session, targetSleepHours = 7.5) {
     nsfFlags: {
       durationOk: tstMin >= 420, // Watson 2015 >= 7h
       efficiencyOk: efficiencyPct != null ? efficiencyPct >= 85 : null, // Ohayon 2017
-      wasoOk: stages.length > 0 ? awakeMin <= 20 : null, // Ohayon 2017
+      wasoOk: hasAwakeStageData ? awakeMin <= 20 : null, // Ohayon 2017
       solOk: solMin != null ? solMin <= 30 : null, // Ohayon 2017
-      awakeningsOk: stages.length > 0 ? awakenings <= 1 : null // Ohayon 2017
+      awakeningsOk: hasAwakeStageData ? awakenings <= 1 : null // Ohayon 2017
     }
   };
 }
@@ -448,12 +456,13 @@ export function buildDailySeries(dataset, profile) {
     for (const o of row.origins || (row.source ? [row.source] : [])) if (o) d.origins.add(o);
   }
 
-  // Group HRV samples by day (mean RMSSD per day, prefer overnight window 00:00-09:00 if multiple)
+  // Group HRV samples by LOCAL day (fixes UTC off-by-one bug!)
   const hrvByDay = new Map();
   for (const s of dataset.hrvSamples || []) {
     const dt = new Date(s.time);
     if (Number.isNaN(dt.getTime()) || !Number.isFinite(s.rmssdMs) || s.rmssdMs <= 5 || s.rmssdMs > 300) continue;
-    const key = s.time.slice(0, 10);
+    const key = localDateKey(dt);
+    if (!key) continue;
     if (!hrvByDay.has(key)) hrvByDay.set(key, []);
     hrvByDay.get(key).push({ rmssdMs: s.rmssdMs, hour: dt.getHours(), source: s.source });
   }
@@ -467,11 +476,12 @@ export function buildDailySeries(dataset, profile) {
     for (const x of list) if (x.source) d.origins.add(x.source);
   }
 
-  // Group skin temp deltas by day
+  // Group skin temp deltas by LOCAL day
   const tempByDay = new Map();
   for (const s of dataset.skinTempDeltas || []) {
     if (!Number.isFinite(s.deltaC)) continue;
-    const key = s.time.slice(0, 10);
+    const key = localDateKey(s.time);
+    if (!key) continue;
     if (!tempByDay.has(key)) tempByDay.set(key, []);
     tempByDay.get(key).push({ deltaC: s.deltaC, source: s.source });
   }
@@ -483,16 +493,25 @@ export function buildDailySeries(dataset, profile) {
     for (const x of list) if (x.source) d.origins.add(x.source);
   }
 
-  // Map sleep sessions to wake date (endTime local date) — pick longest main sleep per date
+  // Map sleep sessions: separate main overnight sleep vs daytime naps (<180 min starting 09:00–20:00)
   const sleepByDate = new Map();
+  const napsByDate = new Map();
   for (const s of dataset.sleepSessions || []) {
     const analyzed = analyzeSleepSession(s, targetSleep);
     if (!analyzed) continue;
+    const startDt = new Date(s.startTime);
     const endDt = new Date(s.endTime);
-    const wakeKey = `${endDt.getFullYear()}-${String(endDt.getMonth() + 1).padStart(2, '0')}-${String(endDt.getDate()).padStart(2, '0')}`;
-    const prev = sleepByDate.get(wakeKey);
-    if (!prev || analyzed.tstMin > prev.tstMin) {
-      sleepByDate.set(wakeKey, analyzed);
+    const wakeKey = localDateKey(endDt);
+    if (!wakeKey) continue;
+    const isNap = analyzed.tstMin < 180 && startDt.getHours() >= 9 && startDt.getHours() < 20;
+    if (isNap) {
+      if (!napsByDate.has(wakeKey)) napsByDate.set(wakeKey, []);
+      napsByDate.get(wakeKey).push(analyzed);
+    } else {
+      const prev = sleepByDate.get(wakeKey);
+      if (!prev || analyzed.tstMin > prev.tstMin) {
+        sleepByDate.set(wakeKey, analyzed);
+      }
     }
   }
   for (const [date, analyzed] of sleepByDate.entries()) {
@@ -505,6 +524,11 @@ export function buildDailySeries(dataset, profile) {
     d.remPct = analyzed.remPct;
     if (analyzed.source) d.origins.add(analyzed.source);
   }
+  for (const [date, list] of napsByDate.entries()) {
+    const d = ensureDay(date);
+    d.naps = list;
+    d.napMin = list.reduce((a, n) => a + n.tstMin, 0);
+  }
 
   // Journal entries
   for (const j of dataset.journal || []) {
@@ -512,26 +536,48 @@ export function buildDailySeries(dataset, profile) {
     const d = ensureDay(j.date);
     d.journalTags = Array.isArray(j.tags) ? j.tags : [];
     d.rpe = j.rpe != null ? Number(j.rpe) : null;
+    d.morningFeeling = j.morningFeeling != null ? Number(j.morningFeeling) : null;
+    d.hydrationMl = d.hydrationMl != null ? d.hydrationMl : (j.hydrationMl != null ? Number(j.hydrationMl) : null);
     d.note = j.note || '';
   }
 
-  // Workouts → Banister TRIMP & Foster sRPE
+  // Workouts → Banister TRIMP, WHO Active Zone Minutes, Foster sRPE (using LOCAL date!)
   for (const w of dataset.workouts || []) {
     if (!w?.startTime) continue;
-    const date = w.startTime.slice(0, 10);
+    const date = localDateKey(w.startTime);
+    if (!date) continue;
     const d = ensureDay(date);
     const durMin = w.durationMin || (w.endTime ? (new Date(w.endTime) - new Date(w.startTime)) / 60000 : 0);
     if (durMin <= 0) continue;
     const rhr = d.restingHr || 60;
     const trimp = w.avgHr ? computeBanisterTrimp({ durationMin: durMin, avgHr: w.avgHr, restingHr: rhr, hrMax: hrMaxInfo.value, sex: profile?.sex }) : null;
     if (trimp != null) d.trimp += trimp;
-    else d.trimp += Number((durMin * 0.65).toFixed(1)); // Fallback low-confidence activity load proxy when HR absent
+    else d.trimp += Number((durMin * 0.65).toFixed(1));
     d.workoutMinutes += durMin;
     d.workoutCount += 1;
+    // Active Zone Minutes proxy (WHO 2020: moderate HRR 50-70% ×1, vigorous ≥70% ×2)
+    if (w.avgHr && hrMaxInfo.value > rhr + 20) {
+      const hrrPct = (w.avgHr - rhr) / (hrMaxInfo.value - rhr);
+      const mult = hrrPct >= 0.70 ? 2 : hrrPct >= 0.50 ? 1 : 0.5;
+      d.azm = (d.azm || 0) + Math.round(durMin * mult);
+    } else if (/hiit|run|swim|row|cycl/i.test(w.type || '')) {
+      d.azm = (d.azm || 0) + Math.round(durMin * 1.5);
+    } else {
+      d.azm = (d.azm || 0) + Math.round(durMin * 1.0);
+    }
     if (w.rpe != null) {
       d.srpeLoad = (d.srpeLoad || 0) + (computeFosterSrpe(durMin, Number(w.rpe)) || 0);
     }
     if (w.source) d.origins.add(w.source);
+  }
+
+  // Also include extra daily fields from dailyMetrics
+  for (const row of dataset.dailyMetrics || []) {
+    if (!row?.date) continue;
+    const d = ensureDay(row.date);
+    for (const extra of ['floors', 'hydrationMl', 'systolicMmHg', 'diastolicMmHg']) {
+      if (row[extra] != null && Number.isFinite(Number(row[extra]))) d[extra] = Number(row[extra]);
+    }
   }
 
   const days = Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
@@ -693,4 +739,245 @@ export function buildDailySeries(dataset, profile) {
   }
 
   return days;
+}
+
+/** Mifflin-St Jeor (1990) Basal Metabolic Rate (kcal/day) */
+export function computeBmrMifflin({ weightKg, heightCm, age, sex = 'male' }) {
+  if (!Number.isFinite(weightKg) || !Number.isFinite(heightCm) || !Number.isFinite(age)) return null;
+  if (weightKg < 30 || weightKg > 250 || heightCm < 120 || heightCm > 230) return null;
+  const s = sex === 'female' ? -161 : 5;
+  return Math.round(10 * weightKg + 6.25 * heightCm - 5 * age + s);
+}
+
+/**
+ * Simplified FRIEND Registry (Kaminsky et al., 2015, Mayo Clinic Proc)
+ * age- & sex-stratified cardiorespiratory fitness tier lookup.
+ */
+export function computeVo2FitnessTier(vo2Max, age = 30, sex = 'male') {
+  if (!Number.isFinite(vo2Max)) return null;
+  const maleBins = [
+    { maxAge: 29, poor: 36, fair: 42, good: 47, exc: 54 },
+    { maxAge: 39, poor: 34, fair: 39, good: 44, exc: 50 },
+    { maxAge: 49, poor: 31, fair: 36, good: 41, exc: 47 },
+    { maxAge: 59, poor: 28, fair: 33, good: 37, exc: 43 },
+    { maxAge: 120, poor: 25, fair: 29, good: 34, exc: 39 }
+  ];
+  const femaleBins = [
+    { maxAge: 29, poor: 29, fair: 34, good: 39, exc: 45 },
+    { maxAge: 39, poor: 27, fair: 32, good: 36, exc: 42 },
+    { maxAge: 49, poor: 25, fair: 29, good: 33, exc: 39 },
+    { maxAge: 59, poor: 22, fair: 26, good: 30, exc: 35 },
+    { maxAge: 120, poor: 20, fair: 23, good: 27, exc: 32 }
+  ];
+  const bin = (sex === 'female' ? femaleBins : maleBins).find((b) => age <= b.maxAge) || maleBins[1];
+  if (vo2Max >= bin.exc) return { tierTr: 'Üstün (Üst %20)', tierEn: 'Superior (Top 20%)', color: '#10b981', pctLabel: '~85+' };
+  if (vo2Max >= bin.good) return { tierTr: 'İyi', tierEn: 'Good', color: '#0d9488', pctLabel: '~65–84' };
+  if (vo2Max >= bin.fair) return { tierTr: 'Orta', tierEn: 'Fair', color: '#f59e0b', pctLabel: '~40–64' };
+  if (vo2Max >= bin.poor) return { tierTr: 'Geliştirilebilir', tierEn: 'Below Average', color: '#f97316', pctLabel: '~20–39' };
+  return { tierTr: 'Düşük', tierEn: 'Low', color: '#e11d48', pctLabel: '<20' };
+}
+
+/**
+ * WHOOP-style Sleep Planner (evidence-grounded):
+ * Baseline Target + Strain Add-on (TRIMP) + Debt Payback (capped) − Nap Credit.
+ */
+export function computeSleepPlanner({ day, sleepDebt, targetSleepHours = 7.5, targetWakeTime = '07:00' }) {
+  const baseMin = Math.max(420, Math.min(540, targetSleepHours * 60));
+  const strainAdd = day?.totalTrimp ? Math.min(45, Math.round(day.totalTrimp * 0.22)) : 0;
+  const debtAdd = sleepDebt?.debtMinutes ? Math.min(60, Math.round(sleepDebt.debtMinutes * 0.18)) : 0;
+  const napCredit = day?.napMin ? Math.min(60, Math.round(day.napMin * 0.75)) : 0;
+  const peakMin = Math.max(420, Math.min(600, baseMin + strainAdd + debtAdd - napCredit));
+  const performMin = Math.max(420, Math.round(peakMin - 30));
+  const minNeedMin = Math.max(390, Math.round(peakMin - 65));
+
+  const [wh, wm] = String(targetWakeTime || '07:00').split(':').map(Number);
+  const wakeMinOfDay = ((Number.isFinite(wh) ? wh : 7) * 60) + (Number.isFinite(wm) ? wm : 0);
+  const fmtClock = (totalMin) => {
+    const norm = ((totalMin % 1440) + 1440) % 1440;
+    return `${String(Math.floor(norm / 60)).padStart(2, '0')}:${String(Math.round(norm % 60)).padStart(2, '0')}`;
+  };
+
+  return {
+    baseMin: Math.round(baseMin),
+    strainAdd,
+    debtAdd,
+    napCredit,
+    peakMin: Math.round(peakMin),
+    performMin,
+    minNeedMin,
+    // Add 15 min average sleep onset latency for "in bed" bedtime
+    peakBedtime: fmtClock(wakeMinOfDay - peakMin - 15),
+    performBedtime: fmtClock(wakeMinOfDay - performMin - 15),
+    minBedtime: fmtClock(wakeMinOfDay - minNeedMin - 15),
+    targetWakeTime: fmtClock(wakeMinOfDay)
+  };
+}
+
+/**
+ * Dynamic Optimal Strain Target scaled to Recovery Zone (respects Oura-style Rest Mode).
+ */
+export function computeOptimalStrainTarget(recoveryZone, restMode = false) {
+  if (restMode) {
+    return { low: 0, high: 6.5, labelTr: 'Dinlenme Modu (Hafif Hareket)', labelEn: 'Rest Mode (Gentle Movement)', color: '#60a5fa' };
+  }
+  if (recoveryZone === 'green') {
+    return { low: 13.0, high: 17.5, labelTr: 'Yüksek Adaptasyon / Zorlanabilir', labelEn: 'High Adaptation / Push Day', color: '#10b981' };
+  }
+  if (recoveryZone === 'yellow') {
+    return { low: 9.0, high: 13.5, labelTr: 'Dengeli Aerobik / Bakım', labelEn: 'Balanced Aerobic / Maintain', color: '#f59e0b' };
+  }
+  if (recoveryZone === 'red') {
+    return { low: 4.0, high: 8.5, labelTr: 'Aktif Toparlanma / Hafif', labelEn: 'Active Recovery / Easy', color: '#e11d48' };
+  }
+  return { low: 8.0, high: 12.5, labelTr: 'Bazal Veri Bekleniyor', labelEn: 'Awaiting Baseline', color: '#94a3b8' };
+}
+
+/** Chronotype & Circadian Schedule derived from Roenneberg (2012) MSFsc */
+export function computeChronotype(jetlag) {
+  if (!jetlag?.msfScFormatted) return null;
+  const [h, m] = jetlag.msfScFormatted.split(':').map(Number);
+  let dec = h + m / 60;
+  if (dec < 12) dec += 24;
+  const fmt = (val) => {
+    const norm = ((val % 24) + 24) % 24;
+    return `${String(Math.floor(norm)).padStart(2, '0')}:${String(Math.round((norm - Math.floor(norm)) * 60) % 60).padStart(2, '0')}`;
+  };
+  let typeTr = 'Ara Tip (Intermediate)';
+  let typeEn = 'Intermediate';
+  if (dec <= 26.75) { typeTr = 'Erken Tip (Sabahçı / Lark)'; typeEn = 'Early Chronotype (Lark)'; }
+  else if (dec >= 28.75) { typeTr = 'Geç Tip (Akşamcı / Owl)'; typeEn = 'Late Chronotype (Owl)'; }
+
+  const wake = dec + 3.75;
+  const bed = dec - 3.75;
+  return {
+    typeTr,
+    typeEn,
+    msfSc: jetlag.msfScFormatted,
+    morningLight: `${fmt(wake + 0.25)}–${fmt(wake + 1.0)}`,
+    peakFocus: `${fmt(wake + 2.5)}–${fmt(wake + 6.0)}`,
+    caffeineCutoff: fmt(bed - 8.5),
+    windDown: fmt(bed - 1.0),
+    idealSleepWindow: `${fmt(bed)}–${fmt(wake)}`
+  };
+}
+
+/** Active Zone Minutes rolling 7-day total vs WHO (2020) 150 min/week guideline */
+export function computeActiveZoneMinutes(dailySeries, refDate = null, goal = 150) {
+  const idx = refDate ? dailySeries.findIndex((d) => d.date === refDate) : dailySeries.length - 1;
+  if (idx < 0) return { weeklyAzm: 0, goal, pct: 0, days: 0 };
+  const slice = dailySeries.slice(Math.max(0, idx - 6), idx + 1);
+  const weeklyAzm = slice.reduce((a, d) => a + (d.azm || 0), 0);
+  return {
+    weeklyAzm: Math.round(weeklyAzm),
+    goal,
+    pct: Math.min(100, Math.round((weeklyAzm / goal) * 100)),
+    days: slice.length
+  };
+}
+
+/** Weekly (7d vs prev 7d) & Monthly (30d vs prev 30d) Performance Report Card */
+export function computePeriodComparison(dailySeries, windowDays = 7, refIdx = null) {
+  const end = refIdx != null ? refIdx + 1 : dailySeries.length;
+  const cur = dailySeries.slice(Math.max(0, end - windowDays), end);
+  const prev = dailySeries.slice(Math.max(0, end - windowDays * 2), Math.max(0, end - windowDays));
+  const metrics = [
+    { key: 'recoveryScore', labelTr: 'Toparlanma', labelEn: 'Recovery', unit: '%', higherBetter: true, dec: 0 },
+    { key: 'sleepMin', labelTr: 'Uyku Süresi', labelEn: 'Sleep', unit: 'sa', higherBetter: true, scale: 1 / 60, dec: 1 },
+    { key: 'sleepEfficiencyPct', labelTr: 'Uyku Verimliliği', labelEn: 'Efficiency', unit: '%', higherBetter: true, dec: 1 },
+    { key: 'hrvRmssdMs', labelTr: 'HRV (RMSSD)', labelEn: 'HRV (RMSSD)', unit: 'ms', higherBetter: true, dec: 1 },
+    { key: 'restingHr', labelTr: 'İstirahat KAH', labelEn: 'Resting HR', unit: 'bpm', higherBetter: false, dec: 1 },
+    { key: 'steps', labelTr: 'Günlük Adım', labelEn: 'Daily Steps', unit: '', higherBetter: true, dec: 0 },
+    { key: 'totalTrimp', labelTr: 'Günlük TRIMP', labelEn: 'Daily TRIMP', unit: '', higherBetter: null, dec: 0 },
+    { key: 'spo2Pct', labelTr: 'SpO₂', labelEn: 'SpO₂', unit: '%', higherBetter: true, dec: 1 }
+  ];
+  return metrics.map((m) => {
+    const scale = m.scale || 1;
+    const cVal = mean(cur.map((d) => (d[m.key] != null ? d[m.key] * scale : null)));
+    const pVal = prev.length >= 2 ? mean(prev.map((d) => (d[m.key] != null ? d[m.key] * scale : null))) : null;
+    const delta = cVal != null && pVal != null ? Number((cVal - pVal).toFixed(m.dec)) : null;
+    return {
+      ...m,
+      current: cVal != null ? Number(cVal.toFixed(m.dec)) : null,
+      previous: pVal != null ? Number(pVal.toFixed(m.dec)) : null,
+      delta
+    };
+  });
+}
+
+/** Streaks & Personal Records */
+export function computeStreaksAndRecords(dailySeries, profile) {
+  const stepsGoal = profile?.stepsGoal || 8500;
+  let sleepStreak = 0;
+  let stepsStreak = 0;
+  let journalStreak = 0;
+  for (let i = dailySeries.length - 1; i >= 0; i--) {
+    if (dailySeries[i].sleepMin >= 420) sleepStreak++; else break;
+  }
+  for (let i = dailySeries.length - 1; i >= 0; i--) {
+    if (dailySeries[i].steps >= stepsGoal) stepsStreak++; else break;
+  }
+  for (let i = dailySeries.length - 1; i >= 0; i--) {
+    if (dailySeries[i].journalTags?.length > 0) journalStreak++; else break;
+  }
+  const hrvVals = dailySeries.filter((d) => d.hrvRmssdMs != null);
+  const rhrVals = dailySeries.filter((d) => d.restingHr != null);
+  const sleepVals = dailySeries.filter((d) => d.sleepMin != null);
+  const trimpVals = dailySeries.filter((d) => d.totalTrimp > 0);
+  const bestHrv = hrvVals.length ? hrvVals.reduce((a, b) => (b.hrvRmssdMs > a.hrvRmssdMs ? b : a)) : null;
+  const lowRhr = rhrVals.length ? rhrVals.reduce((a, b) => (b.restingHr < a.restingHr ? b : a)) : null;
+  const bestSleep = sleepVals.length ? sleepVals.reduce((a, b) => (b.sleepMin > a.sleepMin ? b : a)) : null;
+  const maxTrimp = trimpVals.length ? trimpVals.reduce((a, b) => (b.totalTrimp > a.totalTrimp ? b : a)) : null;
+  return {
+    streaks: { sleepStreak, stepsStreak, journalStreak },
+    records: {
+      bestHrv: bestHrv ? { value: bestHrv.hrvRmssdMs, date: bestHrv.date } : null,
+      lowRhr: lowRhr ? { value: lowRhr.restingHr, date: lowRhr.date } : null,
+      bestSleep: bestSleep ? { value: Number((bestSleep.sleepMin / 60).toFixed(1)), date: bestSleep.date } : null,
+      maxTrimp: maxTrimp ? { value: maxTrimp.totalTrimp, date: maxTrimp.date } : null
+    }
+  };
+}
+
+/** Oura-style 2D Autonomic Resilience Quadrant (Load Ratio vs Recovery z-balance) */
+export function computeResilienceQuadrant(day) {
+  if (!day) return null;
+  const recZ = mean([day.zHrv, day.zRhr != null ? -day.zRhr : null].filter(Number.isFinite));
+  const loadRatio = day.acwr;
+  if (recZ == null || loadRatio == null) return null;
+  const x = Math.max(-2.2, Math.min(2.2, recZ)); // Recovery balance (-2.2..+2.2)
+  const y = Math.max(0.4, Math.min(1.9, loadRatio)); // Load balance
+  let labelTr = 'Dengeli / Solid';
+  let labelEn = 'Solid / Balanced';
+  let color = '#10b981';
+  if (x >= 0.25 && y >= 0.9 && y <= 1.35) { labelTr = 'Üstün Adaptasyon'; labelEn = 'Exceptional'; color = '#10b981'; }
+  else if (x < -0.5 && y > 1.3) { labelTr = 'Aşırı Yüklenme Riski'; labelEn = 'Overreaching Risk'; color = '#e11d48'; }
+  else if (x < -0.5) { labelTr = 'Sınırlı Toparlanma'; labelEn = 'Limited Recovery'; color = '#f59e0b'; }
+  else if (y < 0.75) { labelTr = 'Dinlenme / Azaltılmış Yük'; labelEn = 'Deload / Underload'; color = '#60a5fa'; }
+  return { recZ: Number(x.toFixed(2)), loadRatio: Number(y.toFixed(2)), labelTr, labelEn, color };
+}
+
+/** Intraday 24h HR & Physiological Arousal Proxy (relative to personal RHR) */
+export function computeIntradayArousal(heartRateSamples, dateStr, restingHr = 60) {
+  if (!heartRateSamples?.length || !dateStr) return null;
+  const dayPts = heartRateSamples
+    .filter((s) => localDateKey(s.time) === dateStr && Number.isFinite(s.bpm))
+    .sort((a, b) => new Date(a.time) - new Date(b.time));
+  if (dayPts.length < 4) return null;
+  let low = 0; let mod = 0; let high = 0;
+  for (const p of dayPts) {
+    const delta = p.bpm - restingHr;
+    if (delta < 12) low++;
+    else if (delta < 28) mod++;
+    else high++;
+  }
+  const tot = dayPts.length;
+  return {
+    points: dayPts.slice(-144),
+    lowPct: Math.round((low / tot) * 100),
+    modPct: Math.round((mod / tot) * 100),
+    highPct: Math.round((high / tot) * 100),
+    minBpm: Math.min(...dayPts.map((p) => p.bpm)),
+    maxBpm: Math.max(...dayPts.map((p) => p.bpm)),
+    avgBpm: Math.round(mean(dayPts.map((p) => p.bpm)))
+  };
 }

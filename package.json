@@ -1,6 +1,6 @@
 {
   "name": "vitaldeck",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Evidence-based Oppo Watch X3 / Health Connect recovery, sleep, strain & physiological analytics studio (Android + Desktop)",
   "main": "electron/main.js",
   "scripts": {

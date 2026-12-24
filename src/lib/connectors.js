@@ -48,7 +48,7 @@ export async function openOHealthApp() {
   return HealthConnectNative.openOHealth();
 }
 
-export async function syncFromHealthConnect(days = 45) {
+export async function syncFromHealthConnect(days = 90) {
   if (!isAndroidNative()) throw new Error('Health Connect yalnızca Android uygulamasında aktiftir.');
   return HealthConnectNative.syncAll({ days });
 }

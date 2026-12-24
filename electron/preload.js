@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('vitalDeckDesktop', {
   toggleSyncServer: (enable) => ipcRenderer.invoke('sync:toggle', Boolean(enable)),
   loadDataset: () => ipcRenderer.invoke('data:load'),
   saveDataset: (ds) => ipcRenderer.invoke('data:save', ds),
+  setThemePref: (theme) => ipcRenderer.invoke('prefs:theme', theme),
   startGoogleOAuth: (clientId) => ipcRenderer.invoke('oauth:google', clientId),
   windowControl: (action) => ipcRenderer.invoke('window:control', action),
   onSyncReceived: (cb) => {

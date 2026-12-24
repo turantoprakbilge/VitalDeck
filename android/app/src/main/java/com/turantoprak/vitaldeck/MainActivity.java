@@ -1,7 +1,12 @@
 package com.turantoprak.vitaldeck;
 
 import android.os.Bundle;
+import android.view.View;
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.health.connect.client.PermissionController;
 import com.getcapacitor.BridgeActivity;
 import java.util.Set;
@@ -18,6 +23,19 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(HealthConnectPlugin.class);
         super.onCreate(savedInstanceState);
         HealthConnectPlugin.Companion.attachLauncher(healthPermissionLauncher);
+
+        // Enforce proper system-bar padding on Android 15/16 (targetSdk 36 edge-to-edge)
+        // so content never scrolls under the status bar or gesture nav bar!
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        View root = findViewById(android.R.id.content);
+        if (root != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+                Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return WindowInsetsCompat.CONSUMED;
+            });
+            ViewCompat.requestApplyInsets(root);
+        }
     }
 
     @Override

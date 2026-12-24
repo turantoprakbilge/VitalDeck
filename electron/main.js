@@ -262,8 +262,18 @@ async function startGoogleOAuthPkce(clientId) {
   });
 }
 
+const settingsFile = path.join(dataDir, 'window-prefs.json');
+
+function loadWindowPrefs() {
+  try {
+    if (fs.existsSync(settingsFile)) return JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+  } catch {}
+  return { theme: 'broadsheet' };
+}
+
 function createWindow() {
   const wa = screen.getPrimaryDisplay().workArea;
+  const prefs = loadWindowPrefs();
   const icon = fs.existsSync(ICON_ICO_PATH)
     ? nativeImage.createFromPath(ICON_ICO_PATH)
     : (fs.existsSync(ICON_PATH) ? nativeImage.createFromPath(ICON_PATH) : nativeImage.createEmpty());
@@ -274,7 +284,7 @@ function createWindow() {
     minWidth: 920,
     minHeight: 620,
     frame: false,
-    backgroundColor: '#f2eee4',
+    backgroundColor: prefs.theme === 'carbon' ? '#0f0f0e' : '#f2eee4',
     title: 'VitalDeck',
     icon,
     show: false,
@@ -317,6 +327,17 @@ if (!gotLock) {
     ipcMain.handle('data:load', () => loadDatasetDisk());
     ipcMain.handle('data:save', (_e, ds) => {
       saveDatasetDisk(ds);
+      return true;
+    });
+    ipcMain.handle('prefs:theme', (_e, theme) => {
+      try {
+        ensureDir();
+        const t = theme === 'carbon' ? 'carbon' : 'broadsheet';
+        fs.writeFileSync(settingsFile, JSON.stringify({ theme: t }), 'utf8');
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.setBackgroundColor(t === 'carbon' ? '#0f0f0e' : '#f2eee4');
+        }
+      } catch {}
       return true;
     });
     ipcMain.handle('oauth:google', (_e, clientId) => startGoogleOAuthPkce(clientId));
