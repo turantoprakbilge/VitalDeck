@@ -62,19 +62,26 @@ export async function pushDatasetToDesktop({ desktopUrl, token, dataset }) {
   if (!token || token.trim().length < 4) {
     throw new Error('Desktop eşleştirme kodu (token) gerekli.');
   }
-  const resp = await fetch(`${cleanUrl}/api/sync`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-VitalDeck-Token': token.trim()
-    },
-    body: JSON.stringify(dataset)
-  });
-  if (!resp.ok) {
-    const txt = await resp.text().catch(() => '');
-    throw new Error(`Sync HTTP ${resp.status}: ${txt.slice(0, 140)}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const resp = await fetch(`${cleanUrl}/api/sync`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-VitalDeck-Token': token.trim()
+      },
+      signal: controller.signal,
+      body: JSON.stringify(dataset)
+    });
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => '');
+      throw new Error(`Sync HTTP ${resp.status}: ${txt.slice(0, 140)}`);
+    }
+    return resp.json();
+  } finally {
+    clearTimeout(timer);
   }
-  return resp.json();
 }
 
 /**
@@ -153,7 +160,7 @@ export async function fetchGoogleFitLegacyData(accessToken, days = 30) {
 }
 
 /** Check DeckApps Hub versions.json for APK updates */
-export async function checkVitalDeckUpdate(currentVersion = '1.0.0') {
+export async function checkVitalDeckUpdate(currentVersion = '1.1.0') {
   try {
     const resp = await fetch('https://turantoprakbilge.github.io/DeckApps/versions.json', { cache: 'no-store' });
     if (!resp.ok) return null;

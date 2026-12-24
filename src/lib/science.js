@@ -278,6 +278,8 @@ export function analyzeSleepSession(session, targetSleepHours = 7.5) {
     awakenings,
     hrNadirBpm,
     hrNadirPct,
+    stages,
+    hrSamples: Array.isArray(session.hrSamples) ? session.hrSamples : [],
     score,
     scoreParts: parts.map((p) => ({ ...p, normalizedWeight: Number((p.weight / wSum).toFixed(3)) })),
     source: session.source || 'unknown',

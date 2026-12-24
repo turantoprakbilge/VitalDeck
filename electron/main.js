@@ -28,6 +28,7 @@ const syncConfigFile = path.join(dataDir, 'sync.json');
 let mainWindow = null;
 let syncServer = null;
 let syncToken = loadOrCreateToken();
+const syncAuthFails = new Map(); // remoteAddress -> { count, resetAt }
 
 function ensureDir() {
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
@@ -77,7 +78,9 @@ function loadDatasetDisk() {
 
 function saveDatasetDisk(ds) {
   ensureDir();
-  fs.writeFileSync(datasetFile, JSON.stringify(ds), 'utf8');
+  const tmpFile = `${datasetFile}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(ds), 'utf8');
+  fs.renameSync(tmpFile, datasetFile);
 }
 
 function startSyncServer() {
@@ -101,30 +104,43 @@ function startSyncServer() {
         return;
       }
 
-      if (req.method === 'POST' && req.url === '/api/sync') {
+      if (req.method === 'POST' && req.url.split('?')[0] === '/api/sync') {
+        const ip = req.socket?.remoteAddress || 'unknown';
+        const now = Date.now();
+        const rec = syncAuthFails.get(ip);
+        if (rec && now < rec.resetAt && rec.count >= 10) {
+          res.writeHead(429, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Too many failed pairing attempts. Try again in 60s.' }));
+          return;
+        }
         const provided = String(req.headers['x-vitaldeck-token'] || '');
         if (!provided || provided.length !== syncToken.length ||
           !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(syncToken))) {
+          const nextRec = (!rec || now >= rec.resetAt) ? { count: 1, resetAt: now + 60000 } : { count: rec.count + 1, resetAt: rec.resetAt };
+          syncAuthFails.set(ip, nextRec);
           res.writeHead(401, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'Invalid pairing token' }));
           return;
         }
+        syncAuthFails.delete(ip);
         let bytes = 0;
+        let tooLarge = false;
         const chunks = [];
         req.on('data', (chunk) => {
+          if (tooLarge) return;
           bytes += chunk.length;
           if (bytes > MAX_PAYLOAD_BYTES) {
+            tooLarge = true;
+            chunks.length = 0;
+            res.writeHead(413, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Payload too large' }));
             req.destroy();
             return;
           }
           chunks.push(chunk);
         });
         req.on('end', () => {
-          if (bytes > MAX_PAYLOAD_BYTES) {
-            res.writeHead(413, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'Payload too large' }));
-            return;
-          }
+          if (tooLarge) return;
           try {
             const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
             if (!payload || typeof payload !== 'object') {
@@ -188,6 +204,15 @@ async function startGoogleOAuthPkce(clientId) {
   const state = crypto.randomBytes(16).toString('hex');
 
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer = null;
+    const finish = (fn, arg, server) => {
+      if (settled) return;
+      settled = true;
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (server) { try { server.close(); } catch {} }
+      fn(arg);
+    };
     const server = http.createServer(async (req, res) => {
       try {
         const u = new URL(req.url || '/', 'http://127.0.0.1');
@@ -202,8 +227,7 @@ async function startGoogleOAuthPkce(clientId) {
         if (err || !code || retState !== state) {
           res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end('<h2>VitalDeck OAuth iptal edildi veya başarısız oldu.</h2>');
-          server.close();
-          return reject(new Error(err || 'OAuth state/code mismatch'));
+          return finish(reject, new Error(err || 'OAuth state/code mismatch'), server);
         }
         const port = server.address().port;
         const redirectUri = `http://127.0.0.1:${port}/callback`;
@@ -222,16 +246,13 @@ async function startGoogleOAuthPkce(clientId) {
         if (!tokResp.ok || !tokJson.access_token) {
           res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end('<h2>Token alınamadı. Google Cloud Client tipinin Desktop App olduğundan emin olun.</h2>');
-          server.close();
-          return reject(new Error(tokJson.error_description || tokJson.error || 'Token exchange failed'));
+          return finish(reject, new Error(tokJson.error_description || tokJson.error || 'Token exchange failed'), server);
         }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end('<h2>VitalDeck bağlantısı tamamlandı! Bu pencereyi kapatabilirsiniz.</h2>');
-        server.close();
-        resolve({ accessToken: tokJson.access_token, expiresIn: tokJson.expires_in });
+        finish(resolve, { accessToken: tokJson.access_token, expiresIn: tokJson.expires_in }, server);
       } catch (e) {
-        server.close();
-        reject(e);
+        finish(reject, e, server);
       }
     });
 
@@ -254,12 +275,11 @@ async function startGoogleOAuthPkce(clientId) {
       authUrl.searchParams.set('code_challenge', challenge);
       authUrl.searchParams.set('code_challenge_method', 'S256');
       authUrl.searchParams.set('access_type', 'offline');
-      shell.openExternal(authUrl.toString()).catch(reject);
+      shell.openExternal(authUrl.toString()).catch((e) => finish(reject, e, server));
     });
 
-    setTimeout(() => {
-      try { server.close(); } catch {}
-      reject(new Error('OAuth timeout (180s)'));
+    timer = setTimeout(() => {
+      finish(reject, new Error('OAuth timeout (180s)'), server);
     }, 180000);
   });
 }

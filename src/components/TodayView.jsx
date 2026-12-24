@@ -98,7 +98,7 @@ export function TodayView({
     },
     {
       label: tr ? 'Uyku Süresi & Kalite' : 'Sleep Duration & Quality',
-      valueLabel: d.sleepMin != null ? `${(d.sleepMin / 60).toFixed(1)} sa${d.sleepScore != null ? ` · ${d.sleepScore}` : ''}` : '—',
+      valueLabel: d.sleepMin != null ? `${(d.sleepMin / 60).toFixed(1)} ${tr ? 'sa' : 'h'}${d.sleepScore != null ? ` · ${d.sleepScore}` : ''}` : '—',
       pct: d.sleepScore ?? (d.sleepMin ? Math.min(100, (d.sleepMin / 450) * 100) : 0),
       status: d.sleepMin == null ? 'muted' : d.sleepMin >= 420 ? 'optimal' : d.sleepMin >= 360 ? 'fair' : 'watch'
     },
@@ -178,7 +178,7 @@ export function TodayView({
             <RadialGauge value={d.recoveryScore} max={100} label={t.recovery} sublabel={recoveryLabel} color={recoveryColor} unit="%" size={104} />
           </button>
           <button type="button" onClick={() => onNavigate('sleep')} className="hover:scale-[1.02] transition-transform">
-            <RadialGauge value={d.sleepScore} max={100} label={t.sleepScore} sublabel={d.sleepMin != null ? `${(d.sleepMin / 60).toFixed(1)} sa` : t.insufficient} color="#60a5fa" size={104} />
+            <RadialGauge value={d.sleepScore} max={100} label={t.sleepScore} sublabel={d.sleepMin != null ? `${(d.sleepMin / 60).toFixed(1)} ${tr ? 'sa' : 'h'}` : t.insufficient} color="#60a5fa" size={104} />
           </button>
           <button type="button" onClick={() => onNavigate('strain')} className="hover:scale-[1.02] transition-transform">
             <RadialGauge value={d.dayStrain} max={21} label={t.dayStrain} sublabel={`${strainTarget.low}–${strainTarget.high}`} color="#ff5722" size={104} />
@@ -234,12 +234,12 @@ export function TodayView({
             {sleepPlanner.performBedtime}
           </div>
           <p className="mt-1 text-xs text-[var(--vd-ink-secondary)]">
-            {tr ? 'Performans yatış saati' : 'Perform bedtime'} · {(sleepPlanner.performMin / 60).toFixed(1)} sa ({tr ? 'Uyanış' : 'Wake'} {sleepPlanner.targetWakeTime})
+            {tr ? 'Performans yatış saati' : 'Perform bedtime'} · {(sleepPlanner.performMin / 60).toFixed(1)} {tr ? 'sa' : 'h'} ({tr ? 'Uyanış' : 'Wake'} {sleepPlanner.targetWakeTime})
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[10px] text-[var(--vd-ink-muted)]">
             <span className="rounded bg-[var(--vd-surface-alt)] px-1.5 py-0.5">Peak {sleepPlanner.peakBedtime}</span>
             <span className="rounded bg-[var(--vd-surface-alt)] px-1.5 py-0.5">Min {sleepPlanner.minBedtime}</span>
-            {sleepPlanner.debtAdd > 0 && <span className="text-amber-600 dark:text-amber-400">+{sleepPlanner.debtAdd}dk borç</span>}
+            {sleepPlanner.debtAdd > 0 && <span className="text-amber-600 dark:text-amber-400">+{sleepPlanner.debtAdd}{tr ? 'dk borç' : 'm debt'}</span>}
           </div>
         </section>
 
@@ -249,7 +249,7 @@ export function TodayView({
             <Droplets size={15} className="text-teal-500" />
           </div>
           <div className="space-y-1.5 text-[11px] font-mono">
-            <div className="flex justify-between"><span>{tr ? 'Haftalık AZM' : 'Weekly AZM'}</span><span className="font-bold">{azm.weeklyAzm}/{azm.goal} dk ({azm.pct}%)</span></div>
+            <div className="flex justify-between"><span>{tr ? 'Haftalık AZM' : 'Weekly AZM'}</span><span className="font-bold">{azm.weeklyAzm}/{azm.goal} {tr ? 'dk' : 'm'} ({azm.pct}%)</span></div>
             <div className="h-1.5 rounded-full bg-[var(--vd-surface-alt)] overflow-hidden"><div className="h-full bg-orange-500" style={{ width: `${azm.pct}%` }} /></div>
             <div className="flex justify-between pt-1"><span>{tr ? 'Adım' : 'Steps'}</span><span className="font-bold">{(d.steps || 0).toLocaleString('tr-TR')}/{(profile.stepsGoal || 8500).toLocaleString('tr-TR')}</span></div>
             <div className="h-1.5 rounded-full bg-[var(--vd-surface-alt)] overflow-hidden"><div className="h-full bg-emerald-500" style={{ width: `${stepsPct}%` }} /></div>
@@ -315,7 +315,7 @@ export function TodayView({
             <div>
               <h3 className="font-display text-base font-semibold">{tr ? '14 Gece Uyku (saat)' : '14 Nights Sleep (h)'}</h3>
               <p className="font-mono text-[10px] text-[var(--vd-ink-muted)]">
-                {sleepDebt ? `${tr ? 'Borç' : 'Debt'}: ${(sleepDebt.debtMinutes / 60).toFixed(1)}sa` : '—'}{sri ? ` · SRI: ${sri.sri}` : ''}
+                {sleepDebt ? `${tr ? 'Borç' : 'Debt'}: ${(sleepDebt.debtMinutes / 60).toFixed(1)}${tr ? 'sa' : 'h'}` : '—'}{sri ? ` · SRI: ${sri.sri}` : ''}
               </p>
             </div>
           </div>
@@ -332,9 +332,9 @@ export function TodayView({
           </div>
           <div className="grid grid-cols-3 gap-2 mb-3">
             {[
-              { label: tr ? '≥7sa Uyku' : '≥7h Sleep', val: `${streaksRecords.streaks.sleepStreak}g` },
-              { label: tr ? 'Adım Hedefi' : 'Steps Goal', val: `${streaksRecords.streaks.stepsStreak}g` },
-              { label: tr ? 'Günlük Kayıt' : 'Journal', val: `${streaksRecords.streaks.journalStreak}g` }
+              { label: tr ? '≥7sa Uyku' : '≥7h Sleep', val: `${streaksRecords.streaks.sleepStreak}${tr ? 'g' : 'd'}` },
+              { label: tr ? 'Adım Hedefi' : 'Steps Goal', val: `${streaksRecords.streaks.stepsStreak}${tr ? 'g' : 'd'}` },
+              { label: tr ? 'Günlük Kayıt' : 'Journal', val: `${streaksRecords.streaks.journalStreak}${tr ? 'g' : 'd'}` }
             ].map((s, i) => (
               <div key={i} className="rounded-lg border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] p-2.5 text-center">
                 <div className="font-mono text-xl font-bold tabular-nums text-[var(--vd-accent)]">{s.val}</div>

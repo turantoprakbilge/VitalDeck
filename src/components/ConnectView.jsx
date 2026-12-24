@@ -99,10 +99,10 @@ export function ConnectView({
           <label className="font-mono text-[10px] text-[#b7b2a8] flex items-center gap-1.5">
             {tr ? 'Aralık:' : 'Window:'}
             <select value={settings.syncDays || 90} onChange={(e) => onUpdateSettings({ syncDays: Number(e.target.value) })} className="rounded border border-[#3a3630] bg-[#141412] px-2 py-1 text-xs text-[#f4f1ea]">
-              <option value={30}>30g</option>
-              <option value={90}>90g</option>
-              <option value={180}>180g</option>
-              <option value={365}>365g</option>
+              <option value={30}>{tr ? '30g' : '30d'}</option>
+              <option value={90}>{tr ? '90g' : '90d'}</option>
+              <option value={180}>{tr ? '180g' : '180d'}</option>
+              <option value={365}>{tr ? '365g' : '365d'}</option>
             </select>
           </label>
           {android ? (
@@ -150,7 +150,7 @@ export function ConnectView({
                   </div>
                 </div>
                 <span className={`font-mono text-[10px] font-bold shrink-0 ${active ? 'text-emerald-600 dark:text-emerald-400' : denied ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--vd-ink-muted)]'}`}>
-                  {active ? 'AKTİF' : denied ? 'İZİN' : 'BOŞ'}
+                  {active ? (tr ? 'AKTİF' : 'OK') : denied ? (tr ? 'İZİN' : 'DENIED') : (tr ? 'BOŞ' : 'EMPTY')}
                 </span>
               </div>
             );
@@ -213,12 +213,12 @@ export function ConnectView({
           <div className="flex items-center gap-2"><Globe size={16} className="text-[var(--vd-accent)]" /><h3 className="font-display text-lg font-semibold">{tr ? 'Google Fit REST (Eski) & Dosya Aktarımı' : 'Google Fit Legacy & Files'}</h3></div>
           <p className="text-[11px] text-[var(--vd-ink-muted)]">{tr ? 'Google Fit REST API 2026 sonunda kapanıyor; Takeout CSV veya Health Connect JSON önerilir.' : 'Google Fit REST sunsets end of 2026; Takeout CSV or Health Connect JSON recommended.'}</p>
           <div className="flex flex-wrap gap-2">
-            <label className="keycap-orange px-3 py-2 text-xs font-semibold cursor-pointer"><Upload size={14} /> CSV / JSON İçe Aktar<input type="file" accept=".json,.csv" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; await runAction(async () => { const p = parseImportedHealthFile(f.name, await f.text()); onMergeDataset(p.dataset); return p; }, (p) => `${p.format}: ${p.summary.daily}g`); e.target.value = ''; }} className="sr-only" /></label>
+            <label className="keycap-orange px-3 py-2 text-xs font-semibold cursor-pointer"><Upload size={14} /> {tr ? 'CSV / JSON İçe Aktar' : 'Import CSV / JSON'}<input type="file" accept=".json,.csv" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; await runAction(async () => { const p = parseImportedHealthFile(f.name, await f.text()); onMergeDataset(p.dataset); return p; }, (p) => `${p.format}: ${p.summary.daily}${tr ? 'g' : 'd'}`); e.target.value = ''; }} className="sr-only" /></label>
             <button type="button" onClick={() => downloadBlob(`vitaldeck-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(dataset, null, 2), 'application/json')} className="keycap-btn px-3 py-2 text-xs"><Download size={14} /> JSON</button>
             <button type="button" onClick={() => downloadBlob(`vitaldeck-${new Date().toISOString().slice(0, 10)}.csv`, exportDatasetToCsv(dailySeries), 'text/csv')} className="keycap-btn px-3 py-2 text-xs"><Download size={14} /> CSV</button>
           </div>
           <div className="pt-2 flex gap-2">
-            <input type="text" value={settings.googleClientId} onChange={(e) => onUpdateSettings({ googleClientId: e.target.value })} placeholder="Google OAuth Client ID (ops.)" className="flex-1 rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs" />
+            <input type="text" value={settings.googleClientId} onChange={(e) => onUpdateSettings({ googleClientId: e.target.value })} placeholder={tr ? 'Google OAuth Client ID (ops.)' : 'Google OAuth Client ID (opt.)'} className="flex-1 rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs" />
             {desktop ? (
               <button type="button" onClick={() => runAction(async () => { const r = await window.vitalDeckDesktop.startGoogleOAuth(settings.googleClientId.trim()); const d = await fetchGoogleFitLegacyData(r.accessToken, 30); onMergeDataset(d); return d; })} className="keycap-btn px-3 py-1.5 text-xs">OAuth</button>
             ) : (
@@ -233,7 +233,7 @@ export function ConnectView({
             <option value="local">{tr ? 'Sıfır-Anahtar Yerel Kanıt Motoru' : 'Zero-Key Local Engine'}</option>
             <option value="toprak-ai">Toprak AI Server (Tailscale HTTPS :8443)</option>
             <option value="gemini">Google Gemini API (Interactions v1)</option>
-            <option value="openai">OpenAI-Uyumlu Endpoint</option>
+            <option value="openai">{tr ? 'OpenAI-Uyumlu Endpoint' : 'OpenAI-Compatible Endpoint'}</option>
           </select>
           {settings.aiProvider !== 'local' && (
             <div className="grid grid-cols-2 gap-2">

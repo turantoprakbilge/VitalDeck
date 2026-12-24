@@ -63,7 +63,8 @@ export default function App() {
     }).finally(() => setDataReady(true));
   }, []);
 
-  // Save realDataset to IndexedDB + Electron disk ONLY when it actually has records (or after explicit clear)
+  // Save realDataset to IndexedDB + Electron disk ONLY when it actually has records
+  // (avoids overwriting desktop dataset.json before loadDataset() resolves!)
   useEffect(() => {
     if (!dataReady) return;
     const nonEmpty = Boolean(
@@ -71,7 +72,8 @@ export default function App() {
       realDataset.workouts?.length || realDataset.hrvSamples?.length ||
       realDataset.heartRateSamples?.length || realDataset.journal?.length
     );
-    if (nonEmpty) idbSaveDataset(realDataset).catch(() => {});
+    if (!nonEmpty) return;
+    idbSaveDataset(realDataset).catch(() => {});
     if (desktop && window.vitalDeckDesktop.saveDataset) {
       window.vitalDeckDesktop.saveDataset(realDataset).catch(() => {});
     }
@@ -238,18 +240,22 @@ export default function App() {
     setActiveDataset((prev) => {
       const rows = [...(prev.dailyMetrics || [])];
       const idx = rows.findIndex((r) => r.date === date);
-      if (idx === -1) rows.push({ date, hydrationMl: deltaMl, origins: ['manual-entry'] });
-      else rows[idx] = { ...rows[idx], hydrationMl: (rows[idx].hydrationMl || 0) + deltaMl };
+      if (idx === -1) rows.push({ date, hydrationMl: Math.max(0, deltaMl), origins: ['manual-entry'] });
+      else rows[idx] = { ...rows[idx], hydrationMl: Math.max(0, (rows[idx].hydrationMl || 0) + deltaMl) };
       return { ...prev, dailyMetrics: rows };
     });
   }, [setActiveDataset]);
 
   const handleClearData = useCallback(() => {
     if (!window.confirm(settings.lang === 'tr' ? 'Tüm yerel VitalDeck verilerini silmek istiyor musun?' : 'Clear all local VitalDeck data?')) return;
+    const empty = createEmptyDataset();
     idbClearDataset().catch(() => {});
-    setRealDataset(createEmptyDataset());
+    if (desktop && window.vitalDeckDesktop.saveDataset) {
+      window.vitalDeckDesktop.saveDataset(empty).catch(() => {});
+    }
+    setRealDataset(empty);
     setSelectedDate(null);
-  }, [settings.lang]);
+  }, [settings.lang, desktop]);
 
   const navItems = [
     { id: 'today', label: t.tabs.today, icon: Activity },

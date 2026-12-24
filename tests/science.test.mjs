@@ -23,7 +23,8 @@ import {
   computeIntradayArousal
 } from '../src/lib/science.js';
 import { pearsonCorrelation, spearmanCorrelation, studentTTwoTailedP, computeCorrelationInsights, computeJournalImpacts } from '../src/lib/insights.js';
-import { parseImportedHealthFile } from '../src/lib/importers.js';
+import { parseImportedHealthFile, exportDatasetToCsv } from '../src/lib/importers.js';
+import { buildTelemetryContext, askScientificCoach } from '../src/lib/aiCoach.js';
 import { buildAcademicDemoDataset } from '../src/lib/demoData.js';
 
 test('Tanaka (2001) HRmax and measured override', () => {
@@ -89,6 +90,7 @@ test('Sleep analysis handles stages, SOL, WASO, NSF criteria', () => {
   assert.equal(s.nsfFlags.efficiencyOk, true);
   assert.equal(s.nsfFlags.wasoOk, true);
   assert.equal(s.nsfFlags.awakeningsOk, true);
+  assert.equal(s.stages.length, 6);
 });
 
 test('Sleep Regularity Index (Phillips 2017) equals 100 for identical nightly schedule', () => {
@@ -138,6 +140,37 @@ test('CSV importer detects Google Takeout Fit columns cleanly', () => {
   assert.equal(res.dataset.dailyMetrics.length, 2);
   assert.equal(res.dataset.dailyMetrics[0].steps, 9420);
   assert.equal(res.dataset.dailyMetrics[1].restingHr, 55);
+  assert.equal(res.dataset.dailyMetrics[0].totalKcal, 2350);
+  assert.equal(res.dataset.dailyMetrics[0].activeKcal, undefined);
+});
+
+test('CSV importer ignores Inactive calories and export escapes quotes/formulas', () => {
+  const csv = [
+    'Date,Inactive calories (kcal),Calories (kcal)',
+    '2026-12-22,1600,2200'
+  ].join('\n');
+  const res = parseImportedHealthFile('fit.csv', csv);
+  assert.equal(res.dataset.dailyMetrics[0].activeKcal, undefined);
+  assert.equal(res.dataset.dailyMetrics[0].totalKcal, 2200);
+  const out = exportDatasetToCsv([{ date: '2026-12-22', journalTags: ['=HYPERLINK("x")'], origins: ['a"b'] }]);
+  assert.ok(out.includes(`"'=HYPERLINK(""x"")"`), `Unexpected CSV escaping: ${out}`);
+  assert.ok(out.includes(`"a""b"`), `Unexpected origin escaping: ${out}`);
+});
+
+test('AI Coach context suppresses statistically non-significant correlations and local briefing runs zero-key', async () => {
+  const ctx = buildTelemetryContext({
+    latest: { date: '2026-12-22', recoveryScore: 78, recoveryZone: 'green', recoveryComponents: [{ key: 'rhr' }], hrvRmssdMs: 55, lnRmssd: 4.0, restingHr: 54, sleepMin: 450, sleepEfficiencyPct: 90, anomalyFlags: [] },
+    recentDays: [],
+    correlations: [
+      { id: 'noise', labelTr: 'Gürültü', labelEn: 'Noise', r: 0.42, n: 8, p: 0.31, sufficient: true },
+      { id: 'real', labelTr: 'Gerçek', labelEn: 'Real', r: 0.72, n: 20, p: 0.002, sufficient: true }
+    ]
+  });
+  assert.equal(ctx.significantCorrelations.length, 1);
+  assert.equal(ctx.significantCorrelations[0].id, 'real');
+  const reply = await askScientificCoach({ settings: { lang: 'en', aiProvider: 'local' }, question: 'How am I?', context: ctx });
+  assert.equal(reply.provider, 'local-evidence-engine');
+  assert.ok(reply.text.includes('78/100') && reply.text.includes('Real'));
 });
 
 test('Mifflin-St Jeor (1990) BMR & FRIEND VO2max tier', () => {

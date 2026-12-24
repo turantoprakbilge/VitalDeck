@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Send, FlaskConical, AlertCircle, Sparkles } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Send, FlaskConical, AlertCircle, Sparkles, Square } from 'lucide-react';
 import { SafeMarkdown } from './SafeMarkdown.jsx';
 import { askScientificCoach } from '../lib/aiCoach.js';
 import { CITATION_LIST } from '../lib/citations.js';
@@ -10,6 +10,7 @@ export function InsightsView({ lang, correlations, journalImpacts, telemetryCont
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [showRefs, setShowRefs] = useState(false);
+  const abortRef = useRef(null);
 
   const presets = tr
     ? [
@@ -30,12 +31,15 @@ export function InsightsView({ lang, correlations, journalImpacts, telemetryCont
     setBusy(true);
     onChatChange((prev) => [...prev, { role: 'user', text: q }]);
     if (!textToAsk) setQuestion('');
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     try {
-      const res = await askScientificCoach({ settings, question: q, context: telemetryContext, isDemo });
+      const res = await askScientificCoach({ settings, question: q, context: telemetryContext, isDemo, signal: ctrl.signal });
       onChatChange((prev) => [...prev, { role: 'assistant', text: res.text, provider: res.provider }]);
     } catch (e) {
-      setErr(e.message || String(e));
+      if (!ctrl.signal.aborted) setErr(e.message || String(e));
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
   };
@@ -51,7 +55,7 @@ export function InsightsView({ lang, correlations, journalImpacts, telemetryCont
 
         <div className="vd-table-wrap" tabIndex={0} role="region" aria-label="Correlations">
           <table className="vd-table">
-            <thead><tr><th>{tr ? 'Çift' : 'Pair'}</th><th>n</th><th>r</th><th>ρ</th><th>p</th><th>FDR q</th><th>{tr ? 'Durum' : 'Status'}</th></tr></thead>
+            <thead><tr><th>{tr ? 'Çift' : 'Pair'}</th><th className="normal-case">n</th><th className="normal-case">r</th><th className="normal-case">ρ</th><th className="normal-case">p</th><th className="normal-case">FDR q</th><th>{tr ? 'Durum' : 'Status'}</th></tr></thead>
             <tbody>
               {(correlations || []).map((c) => {
                 const sig = c.sufficient && c.q != null && c.q < 0.05;
@@ -100,7 +104,7 @@ export function InsightsView({ lang, correlations, journalImpacts, telemetryCont
                 <div key={imp.id} className="rounded-lg border border-[var(--vd-rule-soft)] p-3 bg-[var(--vd-surface-alt)]">
                   <div className="font-mono text-[10px] uppercase text-[var(--vd-ink-muted)]">{tr ? imp.tagTr : imp.tagEn} → {tr ? imp.outcomeTr : imp.outcomeEn}</div>
                   <div className={`mt-1 font-mono text-xl font-bold tabular-nums ${positive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                    {imp.delta > 0 ? `+${imp.delta}` : imp.delta} {imp.unit}
+                    {imp.delta > 0 ? `+${imp.delta}` : imp.delta} {!tr && imp.unit === 'dk' ? 'min' : imp.unit}
                   </div>
                   <div className="mt-1 h-1.5 rounded-full bg-[var(--vd-surface)] overflow-hidden">
                     <div className="h-full" style={{ width: `${Math.min(100, Math.abs(imp.cohenD) * 50)}%`, backgroundColor: positive ? '#10b981' : '#e11d48' }} />
@@ -145,7 +149,11 @@ export function InsightsView({ lang, correlations, journalImpacts, telemetryCont
 
         <form onSubmit={(e) => { e.preventDefault(); handleAsk(); }} className="mt-3 flex gap-2">
           <input type="text" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={tr ? 'Örn: Dünkü efor bugünkü nabzımı nasıl etkiledi?' : 'Ask about your trends...'} className="flex-1 rounded border border-[#35322e] bg-[#0b0b0a] px-3 py-2 text-sm text-[#f4f1ea] placeholder:text-[#7a756c]" />
-          <button type="submit" disabled={busy} className="keycap-orange px-4 py-2 text-sm font-semibold"><Send size={15} /></button>
+          {busy ? (
+            <button type="button" onClick={() => abortRef.current?.abort()} className="keycap-btn px-3 py-2 text-xs font-semibold text-rose-400 border-rose-500/40" aria-label={tr ? 'Durdur' : 'Stop'}><Square size={14} /></button>
+          ) : (
+            <button type="submit" disabled={busy} className="keycap-orange px-4 py-2 text-sm font-semibold"><Send size={15} /></button>
+          )}
         </form>
       </section>
 

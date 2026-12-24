@@ -147,8 +147,8 @@ export function parseImportedHealthFile(fileName, content) {
 
   const cols = {
     steps: findCol(headers, [/step count/, /^steps?$/, /adım/, /schritte/]),
-    activeKcal: findCol(headers, [/active.*cal/, /inactive/, /calories \(kcal\)/, /aktif.*kcal/]),
-    totalKcal: findCol(headers, [/total.*cal/, /calories \(kcal\)/, /kalori/]),
+    activeKcal: findCol(headers, [/\bactive\b.*cal/, /aktif.*kcal/]),
+    totalKcal: findCol(headers, [/total.*cal/, /^(?!.*inactive).*calories \(kcal\)/, /^calories$/i, /kalori/]),
     distance: findCol(headers, [/distance \(m\)/, /^distance$/, /mesafe/]),
     restingHr: findCol(headers, [/resting.*heart/, /average heart rate/, /^rhr$/, /istirahat/]),
     hrv: findCol(headers, [/hrv/, /rmssd/]),
@@ -220,6 +220,11 @@ export function parseImportedHealthFile(fileName, content) {
 }
 
 export function exportDatasetToCsv(dailySeries) {
+  const escCsv = (val) => {
+    let s = String(val ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
+  };
   const header = [
     'date', 'recovery_score', 'sleep_hours', 'sleep_efficiency_pct', 'deep_pct', 'rem_pct',
     'hrv_rmssd_ms', 'ln_rmssd', 'resting_hr', 'spo2_pct', 'resp_rate', 'skin_temp_dev_c',
@@ -246,8 +251,8 @@ export function exportDatasetToCsv(dailySeries) {
       d.dayStrain ?? '',
       d.acwr ?? '',
       d.vo2Max ?? '',
-      `"${(d.journalTags || []).join(';')}"`,
-      `"${(d.origins || []).join(';')}"`
+      escCsv((d.journalTags || []).join(';')),
+      escCsv((d.origins || []).join(';'))
     ].join(','));
   }
   return lines.join('\n');

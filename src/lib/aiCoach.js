@@ -61,7 +61,9 @@ export function buildTelemetryContext({ latest, recentDays, sleepStats, sri, jet
     socialJetlag: jetlag,
     sleepDebt14d: sleepDebt,
     sleepStats7d: sleepStats,
-    significantCorrelations: (correlations || []).filter((c) => c.sufficient && Math.abs(c.r) >= 0.35).slice(0, 6),
+    significantCorrelations: (correlations || [])
+      .filter((c) => c.sufficient && Math.abs(c.r) >= 0.35 && (c.p == null || c.p < 0.05))
+      .slice(0, 6),
     journalEffects: (journalImpacts || []).slice(0, 5),
     last14Days: compactRecent
   };
@@ -173,7 +175,7 @@ function buildSystemPrompt(lang, isDemo) {
 5. Keep answers concise, structured, and in English.${isDemo ? '\n6. CURRENT DATA IS SYNTHETIC DEMO DATA — state this clearly.' : ''}`;
 }
 
-export async function askScientificCoach({ settings, question, context, isDemo = false }) {
+export async function askScientificCoach({ settings, question, context, isDemo = false, signal = undefined, timeoutMs = 45000 }) {
   const lang = settings?.lang || 'tr';
   const provider = settings?.aiProvider || 'local';
 
@@ -187,57 +189,77 @@ export async function askScientificCoach({ settings, question, context, isDemo =
   const sys = buildSystemPrompt(lang, isDemo);
   const userContent = `TELEMETRY JSON:\n${JSON.stringify(context)}\n\nUSER QUESTION:\n${question}`;
 
-  if (provider === 'gemini') {
-    const key = readVaultSecret('vd_ai_api_key', settings.aiApiKey).trim();
-    if (!key) throw new Error(lang === 'tr' ? 'Gemini API anahtarı girilmedi.' : 'Gemini API key missing.');
-    const model = settings.aiModel?.replace(/^gemini\//, '') || 'gemini-helium';
-    const resp = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) controller.abort(signal.reason);
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
+
+  try {
+    if (provider === 'gemini') {
+      const key = readVaultSecret('vd_ai_api_key', settings.aiApiKey).trim();
+      if (!key) throw new Error(lang === 'tr' ? 'Gemini API anahtarı girilmedi.' : 'Gemini API key missing.');
+      const model = settings.aiModel?.replace(/^gemini\//, '') || 'gemini-helium';
+      const resp = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          system_instruction: sys,
+          input: userContent,
+          stream: false,
+          store: false,
+          generation_config: { temperature: 0.2 }
+        })
+      });
+      if (!resp.ok) {
+        const txt = await resp.text().catch(() => '');
+        throw new Error(`Gemini HTTP ${resp.status}: ${txt.slice(0, 180)}`);
+      }
+      const json = await resp.json();
+      let text = typeof json?.output_text === 'string' ? json.output_text : '';
+      if (!text && Array.isArray(json?.steps)) {
+        text = json.steps
+          .filter((s) => s?.type === 'model_output' && Array.isArray(s.content))
+          .flatMap((s) => s.content.filter((c) => c?.type === 'text' && c.text).map((c) => c.text))
+          .join('');
+      }
+      return { text: text || '(Boş yanıt)', provider: `gemini/${model}` };
+    }
+
+    // OpenAI-compatible (including Tailscale Toprak AI Server at https://toprak.tail4c4803.ts.net:8443/v1)
+    const baseUrl = String(settings.aiBaseUrl || 'https://toprak.tail4c4803.ts.net:8443/v1').replace(/\/+$/, '');
+    const token = readVaultSecret('vd_ai_api_key', settings.aiApiKey).trim();
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      headers: buildProxyHeaders(token),
+      signal: controller.signal,
       body: JSON.stringify({
-        model,
-        system_instruction: sys,
-        input: userContent,
-        stream: false,
-        store: false,
-        generation_config: { temperature: 0.2 }
+        model: settings.aiModel || 'gemini/gemini-helium',
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: sys },
+          { role: 'user', content: userContent }
+        ]
       })
     });
     if (!resp.ok) {
       const txt = await resp.text().catch(() => '');
-      throw new Error(`Gemini HTTP ${resp.status}: ${txt.slice(0, 180)}`);
+      throw new Error(`AI HTTP ${resp.status}: ${txt.slice(0, 180)}`);
     }
     const json = await resp.json();
-    let text = typeof json?.output_text === 'string' ? json.output_text : '';
-    if (!text && Array.isArray(json?.steps)) {
-      text = json.steps
-        .filter((s) => s?.type === 'model_output' && Array.isArray(s.content))
-        .flatMap((s) => s.content.filter((c) => c?.type === 'text' && c.text).map((c) => c.text))
-        .join('');
+    const text = json?.choices?.[0]?.message?.content || '';
+    return { text: text || '(Boş yanıt)', provider: settings.aiModel || 'openai-compat' };
+  } catch (e) {
+    if (controller.signal.aborted && !signal?.aborted) {
+      throw new Error(lang === 'tr' ? `AI yanıtı ${Math.round(timeoutMs / 1000)}sn içinde zaman aşımına uğradı.` : `AI request timed out after ${Math.round(timeoutMs / 1000)}s.`);
     }
-    return { text: text || '(Boş yanıt)', provider: `gemini/${model}` };
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
   }
-
-  // OpenAI-compatible (including Tailscale Toprak AI Server at https://toprak.tail4c4803.ts.net:8443/v1)
-  const baseUrl = String(settings.aiBaseUrl || 'https://toprak.tail4c4803.ts.net:8443/v1').replace(/\/+$/, '');
-  const token = readVaultSecret('vd_ai_api_key', settings.aiApiKey).trim();
-  const resp = await fetch(`${baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: buildProxyHeaders(token),
-    body: JSON.stringify({
-      model: settings.aiModel || 'gemini/gemini-helium',
-      temperature: 0.2,
-      messages: [
-        { role: 'system', content: sys },
-        { role: 'user', content: userContent }
-      ]
-    })
-  });
-  if (!resp.ok) {
-    const txt = await resp.text().catch(() => '');
-    throw new Error(`AI HTTP ${resp.status}: ${txt.slice(0, 180)}`);
-  }
-  const json = await resp.json();
-  const text = json?.choices?.[0]?.message?.content || '';
-  return { text: text || '(Boş yanıt)', provider: settings.aiModel || 'openai-compat' };
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Plus } from 'lucide-react';
+import { localDateKey } from '../lib/schema.js';
 
 /**
  * Native <dialog> light-dismiss Manual Entry Modal (Fitbit/Oura/WHOOP parity):
@@ -10,7 +11,7 @@ export function ManualEntryModal({ open, onClose, lang, defaultDate, onSaveEntry
   const tr = lang === 'tr';
   const ref = useRef(null);
   const [kind, setKind] = useState('workout');
-  const [date, setDate] = useState(defaultDate || new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(defaultDate || localDateKey(new Date()));
 
   // Workout
   const [wType, setWType] = useState('running');

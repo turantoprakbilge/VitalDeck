@@ -169,6 +169,7 @@
   font-family: 'JetBrains Mono', monospace; font-size: 0.68rem;
   letter-spacing: 0.06em; text-transform: uppercase; color: var(--vd-ink-muted); white-space: nowrap;
 }
+.vd-table thead th.normal-case { text-transform: none; }
 .vd-table tbody td, .vd-table tbody th { padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--vd-rule-faint); vertical-align: middle; }
 .vd-table tbody th { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--vd-surface); font-weight: 600; text-align: left; }
 .vd-table tbody tr:hover td, .vd-table tbody tr:hover th { background: var(--vd-surface-hover); }
