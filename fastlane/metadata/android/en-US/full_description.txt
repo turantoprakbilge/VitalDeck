@@ -1,0 +1,11 @@
+VitalDeck brings transparent, peer-reviewed sleep, recovery, HRV, and training-load analytics to Android and Windows Desktop — 100% free, ad-free, tracker-free, and local-first.
+
+Designed with Oppo Watch X3 / OHealth users in mind via Android Health Connect:
+- Reads 16+ Health Connect record types directly on-device with a live Data Provenance Audit Matrix showing which metrics your companion app actually exports.
+- Sleep Lab: Interactive hypnogram, nocturnal HR curve, sleep efficiency, WASO, SOL, NSF/AASM criteria, 14-day cumulative sleep debt, Sleep Regularity Index (SRI), and Social Jetlag (MSFsc) with PSG validation caveats.
+- Recovery & Autonomic Lab: lnRMSSD 7-day rolling mean + SWC band (Plews et al., 2013), skin temperature deviation, RHR/respiratory z-scores, and a fully inspectable zero-black-box Recovery Index.
+- Training Load & Cardio: Tanaka HRmax, Karvonen HRR zones, Banister & Edwards TRIMP, Foster sRPE, VO2max (direct or Uth 2004 estimate), and EWMA ACWR alongside Impellizzeri (2020) methodological caveats.
+- Personal Statistics & AI Coach: Exact Pearson r, Spearman rho, Student-t p-values, Benjamini-Hochberg FDR q-values, Daily Behavior Journal (Welch t / Cohen d), and optional local/Gemini AI coach grounded strictly in your real telemetry.
+- Paired LAN / Tailscale sync to the free VitalDeck Windows Desktop app, plus Google Takeout / CSV / JSON import & export.
+
+Disclaimer: VitalDeck is not a medical device and does not diagnose medical conditions.

@@ -1,0 +1,19 @@
+{
+  "appId": "com.turantoprak.vitaldeck",
+  "appName": "VitalDeck",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "webContentsDebuggingEnabled": false,
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "backgroundColor": "#f2eee4",
+      "style": "LIGHT"
+    }
+  }
+}

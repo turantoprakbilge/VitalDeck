@@ -1,0 +1,1 @@
+Initial release v1.0.0: Native Android Health Connect plugin (16+ record types + provenance audit matrix), peer-reviewed sleep/HRV/strain engine, real Pearson/Spearman/BH-FDR/Cohen's d statistics, LAN/Tailscale desktop sync, CSV/JSON importers, and zero-key evidence-based AI briefing.

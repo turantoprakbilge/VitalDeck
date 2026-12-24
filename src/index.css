@@ -1,0 +1,332 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme='broadsheet'] {
+  color-scheme: light;
+  --vd-bg: #f2eee4;
+  --vd-bg-dot: rgba(21, 20, 18, 0.055);
+  --vd-surface: #f7f4ec;
+  --vd-surface-alt: #e8e2d4;
+  --vd-surface-hover: #ebe5d7;
+  --vd-ink: #151412;
+  --vd-ink-secondary: #3a3731;
+  --vd-ink-muted: #5c574e;
+  --vd-rule: #151412;
+  --vd-rule-soft: rgba(21, 20, 18, 0.16);
+  --vd-rule-faint: rgba(21, 20, 18, 0.09);
+  --vd-accent: #ff4d1c;
+  --vd-accent-ink: #faf7f0;
+  --vd-accent-soft: rgba(255, 77, 28, 0.1);
+  --vd-shadow-key: rgba(21, 20, 18, 0.85);
+  --vd-scroll: rgba(21, 20, 18, 0.25);
+  --vd-scroll-hover: rgba(21, 20, 18, 0.45);
+  --vd-emerald: #059669;
+  --vd-amber: #d97706;
+  --vd-rose: #e11d48;
+  --vd-cobalt: #2563eb;
+  --vd-teal: #0d9488;
+}
+
+[data-theme='carbon'] {
+  color-scheme: dark;
+  --vd-bg: #0f0f0e;
+  --vd-bg-dot: rgba(244, 241, 234, 0.045);
+  --vd-surface: #151513;
+  --vd-surface-alt: #1d1c1a;
+  --vd-surface-hover: #242320;
+  --vd-ink: #f4f1ea;
+  --vd-ink-secondary: #cfcac0;
+  --vd-ink-muted: #989389;
+  --vd-rule: rgba(244, 241, 234, 0.28);
+  --vd-rule-soft: rgba(244, 241, 234, 0.14);
+  --vd-rule-faint: rgba(244, 241, 234, 0.08);
+  --vd-accent: #ff5722;
+  --vd-accent-ink: #0f0f0e;
+  --vd-accent-soft: rgba(255, 87, 34, 0.15);
+  --vd-shadow-key: rgba(0, 0, 0, 0.9);
+  --vd-scroll: rgba(244, 241, 234, 0.22);
+  --vd-scroll-hover: rgba(244, 241, 234, 0.4);
+  --vd-emerald: #10b981;
+  --vd-amber: #f59e0b;
+  --vd-rose: #fb7185;
+  --vd-cobalt: #60a5fa;
+  --vd-teal: #2dd4bf;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100dvh;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: 'Space Grotesk', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+    color: var(--vd-ink);
+    background-color: var(--vd-bg);
+    -webkit-font-smoothing: antialiased;
+    accent-color: var(--vd-accent);
+    scrollbar-color: var(--vd-scroll) transparent;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+    letter-spacing: -0.02em;
+  }
+
+  code, pre, .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: var(--vd-accent);
+    color: #faf7f0;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--vd-accent);
+    outline-offset: 2px;
+  }
+
+  input:not([type='range']):not([type='checkbox']):not([type='radio']):user-invalid,
+  select:user-invalid,
+  textarea:user-invalid {
+    border-color: var(--vd-rose);
+  }
+}
+
+/* Architectural dot-grid canvas */
+.vd-canvas {
+  background-color: var(--vd-bg);
+  background-image: radial-gradient(var(--vd-bg-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: var(--vd-ink);
+}
+
+/* Editorial surface card */
+.vd-card {
+  background-color: var(--vd-surface);
+  border: 1px solid var(--vd-rule-soft);
+  border-radius: 8px;
+}
+
+.vd-card-strong {
+  background-color: var(--vd-surface);
+  border: 1px solid var(--vd-rule);
+  border-radius: 8px;
+}
+
+/* Recessed Matte-Carbon Braun/TE Instrument Deck (dark anodized in BOTH themes) */
+.hw-deck {
+  background: linear-gradient(180deg, #171614 0%, #10100f 100%);
+  border: 1.5px solid #2e2c28;
+  color: #f4f1ea;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 12px 28px rgba(0, 0, 0, 0.16);
+}
+
+.hw-well {
+  background-color: #0b0b0a;
+  border: 1px solid #292724;
+  border-radius: 6px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+/* Tactile mechanical keycap buttons */
+.keycap-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 1px solid var(--vd-rule);
+  background-color: var(--vd-surface);
+  color: var(--vd-ink);
+  border-radius: 5px;
+  box-shadow: 0 2px 0 var(--vd-shadow-key);
+  transition: transform 80ms ease, box-shadow 80ms ease, background-color 120ms ease;
+  user-select: none;
+}
+.keycap-btn:hover:not(:disabled) {
+  background-color: var(--vd-surface-hover);
+}
+.keycap-btn:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: 0 0.5px 0 var(--vd-shadow-key);
+}
+.keycap-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.keycap-orange {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 1px solid #151412;
+  background-color: #ff4d1c;
+  color: #faf7f0;
+  border-radius: 5px;
+  box-shadow: 0 2px 0 #8a2408;
+  transition: transform 80ms ease, box-shadow 80ms ease, filter 120ms ease;
+  user-select: none;
+}
+.keycap-orange:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.keycap-orange:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: 0 0.5px 0 #8a2408;
+}
+.keycap-orange:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.hw-key {
+  border: 1px solid #35322e;
+  background: #1d1c1a;
+  color: #c2bdb2;
+  border-radius: 5px;
+  box-shadow: 0 2px 0 #070706;
+  transition: transform 80ms ease, box-shadow 80ms ease, color 120ms ease, border-color 120ms ease;
+}
+.hw-key:hover:not(:disabled) {
+  color: #f4f1ea;
+  border-color: #5b574f;
+}
+.hw-key-active {
+  border-color: #ff4d1c;
+  background: #ff4d1c;
+  color: #faf7f0;
+}
+
+/* Responsive table wrapper (Modern Web Guidance @container pattern) */
+.vd-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(460px, 72vh);
+  container-type: inline-size;
+  border: 1px solid var(--vd-rule-soft);
+  border-radius: 6px;
+}
+
+.vd-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.82rem;
+}
+
+.vd-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--vd-surface-alt);
+  border-bottom: 1px solid var(--vd-rule-soft);
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--vd-ink-muted);
+  white-space: nowrap;
+}
+
+.vd-table tbody td,
+.vd-table tbody th {
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--vd-rule-faint);
+  vertical-align: middle;
+}
+
+.vd-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--vd-surface);
+  font-weight: 600;
+  text-align: left;
+}
+
+.vd-table tbody tr:hover td,
+.vd-table tbody tr:hover th {
+  background: var(--vd-surface-hover);
+}
+
+@container (max-width: 560px) {
+  .vd-table thead {
+    display: none;
+  }
+  .vd-table tbody tr {
+    display: block;
+    border-bottom: 1px solid var(--vd-rule-soft);
+    padding: 0.4rem 0;
+  }
+  .vd-table tbody th {
+    display: block;
+    position: sticky;
+    inset-block-start: 0;
+    inset-inline-start: auto;
+    background: var(--vd-surface-alt);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.76rem;
+  }
+  .vd-table tbody td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    border-bottom: 1px dashed var(--vd-rule-faint);
+  }
+  .vd-table tbody td::before {
+    content: attr(data-label);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    color: var(--vd-ink-muted);
+    letter-spacing: 0.05em;
+  }
+  .vd-table tbody td:last-child {
+    border-bottom: 0;
+  }
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Native dialog modal backdrop */
+dialog.vd-dialog::backdrop {
+  background: rgba(12, 12, 11, 0.64);
+  backdrop-filter: blur(2px);
+}
+
+/* Subtle content deferral for long ledgers */
+.vd-cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+
+/* Safe-area padding for mobile edge-to-edge */
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.safe-top {
+  padding-top: max(0px, env(safe-area-inset-top));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

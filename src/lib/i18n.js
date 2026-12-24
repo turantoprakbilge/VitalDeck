@@ -1,0 +1,62 @@
+export const STRINGS = {
+  tr: {
+    brandSub: 'OPPOWATCH X3 · BİLİMSEL TELEMETRİ',
+    tabs: {
+      today: 'Bugün',
+      sleep: 'Uyku',
+      recovery: 'Toparlanma',
+      strain: 'Efor',
+      insights: 'İçgörüler & AI',
+      connect: 'Bağlantılar'
+    },
+    demoBanner: 'SENTETİK DEMO VERİSİ AKTİF — Bunlar gerçek Oppo Watch X3 ölçümleriniz değildir. Gerçek veri için Bağlantılar sekmesini kullanın.',
+    demoDisable: 'Demoyu Kapat',
+    demoEnable: 'Örnek Veri (Akademik Demo)',
+    noDataTitle: 'Gerçek Sensör Verisi Bekleniyor',
+    noDataBody: 'VitalDeck hiçbir sayıyı uydurmaz. Oppo Watch X3 / OHealth verilerini Android Health Connect ile senkronize et, Google Takeout / CSV / JSON dosyası içe aktar veya algoritmaları incelemek için Akademik Demo modunu aç.',
+    goConnect: 'Bağlantıları Aç',
+    insufficient: 'YETERSİZ VERİ',
+    recovery: 'Toparlanma',
+    sleepScore: 'Uyku Skoru',
+    dayStrain: 'Günlük Efor',
+    rhr: 'İstirahat KAH',
+    hrv: 'HRV (RMSSD)',
+    spo2: 'SpO₂',
+    resp: 'Solunum',
+    skinTemp: 'Cilt ΔT',
+    steps: 'Adım',
+    activeKcal: 'Aktif kcal',
+    vo2: 'VO₂max',
+    notDiagnosis: 'Klinik tanı değildir; eğilim ve bilimsel öz-izlem içindir.'
+  },
+  en: {
+    brandSub: 'OPPOWATCH X3 · EVIDENCE TELEMETRY',
+    tabs: {
+      today: 'Today',
+      sleep: 'Sleep',
+      recovery: 'Recovery',
+      strain: 'Strain',
+      insights: 'Insights & AI',
+      connect: 'Connections'
+    },
+    demoBanner: 'SYNTHETIC DEMO DATA ACTIVE — These are NOT real Oppo Watch X3 readings. Use Connections for real telemetry.',
+    demoDisable: 'Disable Demo',
+    demoEnable: 'Sample Data (Academic Demo)',
+    noDataTitle: 'Waiting for Real Sensor Data',
+    noDataBody: 'VitalDeck never fabricates metrics. Sync Oppo Watch X3 / OHealth via Android Health Connect, import a Google Takeout / CSV / JSON export, or enable the labeled Academic Demo to inspect the algorithms.',
+    goConnect: 'Open Connections',
+    insufficient: 'INSUFFICIENT DATA',
+    recovery: 'Recovery',
+    sleepScore: 'Sleep Score',
+    dayStrain: 'Day Strain',
+    rhr: 'Resting HR',
+    hrv: 'HRV (RMSSD)',
+    spo2: 'SpO₂',
+    resp: 'Resp Rate',
+    skinTemp: 'Skin ΔT',
+    steps: 'Steps',
+    activeKcal: 'Active kcal',
+    vo2: 'VO₂max',
+    notDiagnosis: 'Not a medical diagnosis; for evidence-based trend monitoring only.'
+  }
+};
