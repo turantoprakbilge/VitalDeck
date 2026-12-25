@@ -20,7 +20,7 @@
   - **Transparent Recovery Index (0–100):** Weighted `normal-CDF(z)` across available domains; withheld (`INSUFFICIENT DATA`) when `< 2` domains have baseline history. Every weight, baseline, and z-score is auditable in the UI.
   - **Cardio Load & Zones:** *Tanaka (2001)* `HRmax = 208 − 0.7×age` (with measured override), *Karvonen (1957)* HRR zones, *Banister (1991)* sex-specific TRIMP, *Edwards (1993)* zone TRIMP, *Foster (2001)* sRPE, *Uth et al. (2004)* VO₂max estimate (`15.3 × HRmax/HRrest`, used only when direct VO₂max is absent), and *Gabbett (2016)* EWMA ACWR alongside the mandatory *Impellizzeri et al. (2020)* mathematical-coupling critique.
   - **Real Statistics & Journal Effects:** Pearson `r`, Spearman `ρ`, exact two-tailed Student-t `p`-values, Benjamini–Hochberg FDR `q`-values (`n ≥ 7` enforced), and within-person Welch `t` / Cohen `d` behavior tag comparisons.
-  - **Evidence-Grounded AI Coach:** Zero-key deterministic briefing built in; optionally connects to local Toprak AI Server / Ollama / Antigravity (`:8787`), Google Gemini API, or any OpenAI-compatible endpoint.
+  - **Evidence-Grounded AI Coach:** Zero-key deterministic briefing built in; optionally connects to local Ollama / Antigravity, Google Gemini API, or any OpenAI-compatible endpoint.
 
 > **Disclaimer:** VitalDeck is **not** a medical device and provides no clinical diagnosis. Consumer optical PPG and sleep-stage classifications should be used for longitudinal trends only.
 
