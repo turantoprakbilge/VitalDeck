@@ -354,6 +354,7 @@ class HealthConnectPlugin : Plugin() {
                 }
 
                 aggDaily("distance", HealthPermission.getReadPermission(DistanceRecord::class)) {
+                    var cnt = 0
                     val buckets = client.aggregateGroupByPeriod(
                         AggregateGroupByPeriodRequest(setOf(DistanceRecord.DISTANCE_TOTAL), localFilter, Period.ofDays(1))
                     )
@@ -361,10 +362,13 @@ class HealthConnectPlugin : Plugin() {
                         val v = b.result[DistanceRecord.DISTANCE_TOTAL]?.inMeters ?: continue
                         val orig = b.result.dataOrigins.firstOrNull()?.packageName ?: "health-connect"
                         ensureDay(b.startTime.toLocalDate().toString(), orig).put("distanceMeters", v.toInt())
+                        cnt++
                     }
+                    diag.put("distance", JSObject().put("status", if (cnt > 0) "OK" else "EMPTY_SOURCE").put("count", cnt))
                 }
 
                 aggDaily("elevation", HealthPermission.getReadPermission(ElevationGainedRecord::class)) {
+                    var cnt = 0
                     val buckets = client.aggregateGroupByPeriod(
                         AggregateGroupByPeriodRequest(setOf(ElevationGainedRecord.ELEVATION_GAINED_TOTAL), localFilter, Period.ofDays(1))
                     )
@@ -372,10 +376,13 @@ class HealthConnectPlugin : Plugin() {
                         val v = b.result[ElevationGainedRecord.ELEVATION_GAINED_TOTAL]?.inMeters ?: continue
                         val orig = b.result.dataOrigins.firstOrNull()?.packageName ?: "health-connect"
                         ensureDay(b.startTime.toLocalDate().toString(), orig).put("elevationMeters", v.toInt())
+                        cnt++
                     }
+                    diag.put("elevation", JSObject().put("status", if (cnt > 0) "OK" else "EMPTY_SOURCE").put("count", cnt))
                 }
 
                 aggDaily("floors", HealthPermission.getReadPermission(FloorsClimbedRecord::class)) {
+                    var cnt = 0
                     val buckets = client.aggregateGroupByPeriod(
                         AggregateGroupByPeriodRequest(setOf(FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL), localFilter, Period.ofDays(1))
                     )
@@ -383,10 +390,13 @@ class HealthConnectPlugin : Plugin() {
                         val v = b.result[FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL] ?: continue
                         val orig = b.result.dataOrigins.firstOrNull()?.packageName ?: "health-connect"
                         ensureDay(b.startTime.toLocalDate().toString(), orig).put("floors", v.toInt())
+                        cnt++
                     }
+                    diag.put("floors", JSObject().put("status", if (cnt > 0) "OK" else "EMPTY_SOURCE").put("count", cnt))
                 }
 
                 aggDaily("hydration", HealthPermission.getReadPermission(HydrationRecord::class)) {
+                    var cnt = 0
                     val buckets = client.aggregateGroupByPeriod(
                         AggregateGroupByPeriodRequest(setOf(HydrationRecord.VOLUME_TOTAL), localFilter, Period.ofDays(1))
                     )
@@ -394,7 +404,9 @@ class HealthConnectPlugin : Plugin() {
                         val v = b.result[HydrationRecord.VOLUME_TOTAL]?.inMilliliters ?: continue
                         val orig = b.result.dataOrigins.firstOrNull()?.packageName ?: "health-connect"
                         ensureDay(b.startTime.toLocalDate().toString(), orig).put("hydrationMl", v.toInt())
+                        cnt++
                     }
+                    diag.put("hydration", JSObject().put("status", if (cnt > 0) "OK" else "EMPTY_SOURCE").put("count", cnt))
                 }
 
                 // Instant & Interval Records with explicit per-metric diagnostics

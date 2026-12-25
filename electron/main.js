@@ -290,7 +290,7 @@ function loadWindowPrefs() {
   try {
     if (fs.existsSync(settingsFile)) return JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
   } catch {}
-  return { theme: 'broadsheet' };
+  return { theme: 'dark' };
 }
 
 function buildAppMenu() {
@@ -336,7 +336,7 @@ function createWindow() {
     minWidth: 920,
     minHeight: 620,
     frame: isMac,
-    backgroundColor: prefs.theme === 'carbon' ? '#0f0f0e' : '#f2eee4',
+    backgroundColor: prefs.theme === 'light' || prefs.theme === 'broadsheet' ? '#f3f5f8' : '#0b0f14',
     title: 'VitalDeck',
     icon,
     show: false,
@@ -387,10 +387,10 @@ if (!gotLock) {
     ipcMain.handle('prefs:theme', (_e, theme) => {
       try {
         ensureDir();
-        const t = theme === 'carbon' ? 'carbon' : 'broadsheet';
+        const t = theme === 'light' || theme === 'broadsheet' ? 'light' : 'dark';
         fs.writeFileSync(settingsFile, JSON.stringify({ theme: t }), 'utf8');
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.setBackgroundColor(t === 'carbon' ? '#0f0f0e' : '#f2eee4');
+          mainWindow.setBackgroundColor(t === 'light' ? '#f3f5f8' : '#0b0f14');
         }
       } catch {}
       return true;

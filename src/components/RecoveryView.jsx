@@ -1,60 +1,103 @@
 import React from 'react';
+import { Award, ShieldCheck, AlertTriangle, CalendarHeart, CheckCircle2 } from 'lucide-react';
 import { TrendLineChart, ResilienceQuadrant } from './Charts.jsx';
 import { BreathingTimer } from './BreathingTimer.jsx';
-import { CITATIONS } from '../lib/citations.js';
+import { computeHealthMonitor } from '../lib/science.js';
 
-export function RecoveryView({ lang, selectedDay, recent7, recent30, resilience, onSelectDate }) {
+export function RecoveryView({
+  lang, selectedDay, recent7, recent30, resilience, streaksRecords,
+  cycleSummary, profile, onToggleCycleStart, onSelectDate
+}) {
   const tr = lang === 'tr';
 
   if (!selectedDay) {
     return (
-      <div className="vd-card p-6 text-center text-sm text-[var(--vd-ink-muted)]">
-        {tr ? 'Otonom analiz için henüz veri yok.' : 'No data available for autonomic analysis.'}
+      <div className="vd-card p-8 text-center text-sm text-[var(--vd-ink-muted)]">
+        {tr ? 'Toparlanma ve sağlık analizi için henüz veri yok.' : 'No data available for recovery analysis yet.'}
       </div>
     );
   }
 
+  const healthMonitor = computeHealthMonitor(selectedDay);
   const hrvData = recent30.map((d) => ({
     label: d.date.slice(5), fullDate: d.date,
     value: d.lnRmssd, secondary: d.lnRmssd7dMean, bandLow: d.swcLow, bandHigh: d.swcHigh, alert: d.strainAlert
   }));
   const rhrData = recent30.map((d) => ({ label: d.date.slice(5), fullDate: d.date, value: d.restingHr }));
-  const tempData = recent30.map((d) => ({ label: d.date.slice(5), fullDate: d.date, value: d.tempDevC, alert: d.tempDevC != null && d.tempDevC >= 0.5 }));
   const respData = recent30.map((d) => ({ label: d.date.slice(5), fullDate: d.date, value: d.respiratoryRate }));
   const spo2Data = recent30.map((d) => ({ label: d.date.slice(5), fullDate: d.date, value: d.spo2Pct, alert: d.spo2Pct != null && d.spo2Pct < 94 }));
+  const tempData = recent30.map((d) => ({ label: d.date.slice(5), fullDate: d.date, value: d.tempDevC, alert: d.tempDevC != null && d.tempDevC >= 0.5 }));
 
-  // Oura-style 7-Day Symptom Radar Deviation Heatmap
   const radarRows = [
-    { key: 'rhr', label: tr ? 'İst. KAH' : 'RHR', getState: (d) => d.zRhr == null ? 'na' : d.zRhr >= 1.0 ? 'major' : d.zRhr >= 0.5 ? 'minor' : 'ok', fmt: (d) => d.restingHr ?? '—' },
+    { key: 'rhr', label: tr ? 'Nabız' : 'RHR', getState: (d) => d.zRhr == null ? 'na' : d.zRhr >= 1.0 ? 'major' : d.zRhr >= 0.5 ? 'minor' : 'ok', fmt: (d) => d.restingHr ?? '—' },
     { key: 'hrv', label: 'HRV', getState: (d) => d.zHrv == null ? 'na' : d.zHrv <= -1.0 ? 'major' : d.zHrv <= -0.5 ? 'minor' : 'ok', fmt: (d) => d.hrvRmssdMs ?? '—' },
     { key: 'resp', label: tr ? 'Solunum' : 'Resp', getState: (d) => d.zResp == null ? 'na' : d.zResp >= 1.0 ? 'major' : d.zResp >= 0.5 ? 'minor' : 'ok', fmt: (d) => d.respiratoryRate ?? '—' },
-    { key: 'temp', label: 'ΔT (°C)', getState: (d) => d.tempDevC == null ? 'na' : d.tempDevC >= 0.5 ? 'major' : d.tempDevC >= 0.25 ? 'minor' : 'ok', fmt: (d) => d.tempDevC != null ? `${d.tempDevC >= 0 ? '+' : ''}${d.tempDevC}` : '—' },
-    { key: 'spo2', label: 'SpO₂ %', getState: (d) => d.spo2Pct == null ? 'na' : d.spo2Pct < 94 ? 'major' : d.spo2Pct < 95.5 ? 'minor' : 'ok', fmt: (d) => d.spo2Pct ?? '—' }
+    { key: 'temp', label: 'ΔT °C', getState: (d) => d.tempDevC == null ? 'na' : d.tempDevC >= 0.5 ? 'major' : d.tempDevC >= 0.25 ? 'minor' : 'ok', fmt: (d) => d.tempDevC != null ? `${d.tempDevC >= 0 ? '+' : ''}${d.tempDevC}` : '—' },
+    { key: 'spo2', label: 'SpO₂', getState: (d) => d.spo2Pct == null ? 'na' : d.spo2Pct < 94 ? 'major' : d.spo2Pct < 95.5 ? 'minor' : 'ok', fmt: (d) => d.spo2Pct ?? '—' }
   ];
 
   const cellCls = (st) =>
-    st === 'major' ? 'bg-rose-500/25 border-rose-500/50 text-rose-600 dark:text-rose-300'
-      : st === 'minor' ? 'bg-amber-500/20 border-amber-500/40 text-amber-700 dark:text-amber-300'
-        : st === 'ok' ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
-          : 'bg-[var(--vd-surface-alt)] border-[var(--vd-rule-faint)] text-[var(--vd-ink-muted)]';
+    st === 'major' ? 'vd-bad' : st === 'minor' ? 'vd-warn' : st === 'ok' ? 'vd-ok' : 'vd-muted';
+
+  const statusBadge = (st) => {
+    if (st === 'ok') return <span className="vd-pill vd-ok"><CheckCircle2 size={12} /> {tr ? 'Normal' : 'In Range'}</span>;
+    if (st === 'watch') return <span className="vd-pill vd-warn"><AlertTriangle size={12} /> {tr ? 'Hafif Sapma' : 'Minor'}</span>;
+    if (st === 'alert') return <span className="vd-pill vd-bad"><AlertTriangle size={12} /> {tr ? 'Belirgin' : 'Elevated'}</span>;
+    return <span className="vd-pill vd-muted">{tr ? 'Veri Yok' : 'No Data'}</span>;
+  };
 
   return (
-    <div className="space-y-4">
-      {/* Oura-style Symptom Radar Heatmap + Resilience Quadrant */}
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{tr ? 'Denge & Sağlık İzleme' : 'Recovery & Health Monitor'}</h1>
+        <p className="text-xs text-[var(--vd-ink-muted)] mt-0.5 tabular-nums">{selectedDay.date}</p>
+      </div>
+
+      {/* Health Monitor 5-signal Baseline Band */}
+      <section className="vd-card p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck size={18} className="text-[var(--vd-green-text)]" />
+            <h2 className="text-base font-semibold">{tr ? 'Sağlık İzleyici (Kişisel Bazal Karşılaştırması)' : 'Health Monitor (Baseline Check)'}</h2>
+          </div>
+          <span className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Son 28–30 günlük normal aralığına göre' : 'Compared against rolling 28–30d range'}</span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {healthMonitor.map((m) => (
+            <div key={m.key} className="vd-well p-3.5 space-y-2">
+              <div className="text-xs font-medium text-[var(--vd-ink-muted)]">{tr ? m.labelTr : m.labelEn}</div>
+              <div className="text-xl font-bold tabular-nums text-[var(--vd-ink)]">{m.value}</div>
+              <div className="flex items-center justify-between gap-1 text-[11px] text-[var(--vd-ink-muted)] tabular-nums">
+                <span>{m.baseline ? `${tr ? 'Bazal:' : 'Base:'} ${m.baseline}` : '—'}</span>
+                {m.delta && <span>{m.delta}</span>}
+              </div>
+              {statusBadge(m.status)}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Symptom Radar + Resilience Quadrant */}
       <div className="grid gap-4 lg:grid-cols-3">
-        <section className="vd-card p-3.5 sm:p-5 lg:col-span-2 min-w-0 overflow-hidden">
-          <h2 className="font-display text-lg font-semibold leading-snug">{tr ? 'Semptom Radarı (7 Gün)' : 'Symptom Radar (7d)'}</h2>
-          <p className="font-mono text-[10px] text-[var(--vd-ink-muted)] mb-2.5">
-            {tr ? 'Yeşil: Bazal · Sarı: Hafif · Kırmızı: Belirgin sapma' : 'Green: Baseline · Amber: Minor · Rose: Major'}
-          </p>
-          <div className="overflow-x-auto -mx-1 px-1">
-            <table className="w-full table-fixed font-mono text-[9px] sm:text-[10px] border-separate border-spacing-0.5 sm:border-spacing-1">
+        <section className="vd-card p-5 lg:col-span-2 min-w-0 space-y-3">
+          <div>
+            <h2 className="text-base font-semibold">{tr ? 'Semptom Radarı (7 Gün)' : 'Symptom Radar (7 Days)'}</h2>
+            <p className="text-xs text-[var(--vd-ink-muted)]">
+              {tr ? 'Yeşil: normal · Sarı: hafif sapma · Kırmızı: belirgin sapma (tıbbi tanı değildir).' : 'Green: baseline · Amber: minor · Rose: major deviation (not a diagnosis).'}
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full table-fixed text-xs border-separate border-spacing-1">
               <thead>
                 <tr>
-                  <th className="w-14 sm:w-16 text-left text-[var(--vd-ink-muted)] pr-1">Sinyal</th>
+                  <th className="w-16 text-left text-[11px] font-medium text-[var(--vd-ink-muted)]">{tr ? 'Sinyal' : 'Metric'}</th>
                   {recent7.map((d) => (
-                    <th key={d.date} className="text-center text-[var(--vd-ink-muted)]">
-                      <button type="button" onClick={() => onSelectDate(d.date)} className={d.date === selectedDay.date ? 'text-[var(--vd-accent)] font-bold underline' : ''}>
+                    <th key={d.date} className="text-center text-[11px] font-medium text-[var(--vd-ink-muted)]">
+                      <button
+                        type="button"
+                        onClick={() => onSelectDate(d.date)}
+                        className={`px-1.5 py-0.5 rounded-md tabular-nums ${d.date === selectedDay.date ? 'bg-[var(--vd-accent-soft)] text-[var(--vd-accent)] font-bold' : 'hover:bg-[var(--vd-surface-2)]'}`}
+                      >
                         {d.date.slice(8)}
                       </button>
                     </th>
@@ -64,9 +107,9 @@ export function RecoveryView({ lang, selectedDay, recent7, recent30, resilience,
               <tbody>
                 {radarRows.map((row) => (
                   <tr key={row.key}>
-                    <td className="font-semibold pr-1 truncate">{row.label}</td>
+                    <td className="font-medium text-[var(--vd-ink-2)] truncate">{row.label}</td>
                     {recent7.map((d) => (
-                      <td key={d.date} className={`rounded border px-0.5 py-1.5 sm:py-2 text-center tabular-nums truncate ${cellCls(row.getState(d))}`}>
+                      <td key={d.date} className={`rounded-lg py-2 px-0.5 text-center tabular-nums text-[11px] font-medium truncate ${cellCls(row.getState(d))}`}>
                         {row.fmt(d)}
                       </td>
                     ))}
@@ -77,90 +120,153 @@ export function RecoveryView({ lang, selectedDay, recent7, recent30, resilience,
           </div>
         </section>
 
-        <section className="vd-card p-4 sm:p-5 min-w-0 overflow-hidden">
-          <h3 className="font-display text-lg font-semibold mb-1">{tr ? 'Dayanıklılık Haritası' : 'Resilience Map'}</h3>
-          <p className="font-mono text-[10px] text-[var(--vd-ink-muted)] mb-2">{tr ? 'Yük (ACWR) vs Toparlanma (z)' : 'Load (ACWR) vs Recovery (z)'}</p>
+        <section className="vd-card p-5 space-y-2.5 min-w-0">
+          <div>
+            <h2 className="text-base font-semibold">{tr ? 'Dayanıklılık Haritası' : 'Resilience Map'}</h2>
+            <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Yük dengesi vs toparlanma durumu' : 'Load balance vs recovery state'}</p>
+          </div>
           <ResilienceQuadrant resilience={resilience} lang={lang} />
         </section>
       </div>
 
-      {/* Zero Black-Box Formula Audit */}
-      <section className="hw-deck p-5">
-        <div className="flex flex-wrap items-end justify-between gap-2 pb-3 border-b border-[#2a2825]">
+      {/* Transparent Recovery Breakdown */}
+      <section className="vd-card p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#ff5722]">{tr ? 'SIFIR KARA KUTU // FORMÜL DÖKÜMÜ' : 'ZERO BLACK BOX // FORMULA AUDIT'}</p>
-            <h2 className="font-display text-2xl font-semibold text-[#f4f1ea]">
-              {tr ? 'Toparlanma İndeksi:' : 'Recovery Index:'} <span className="font-mono tabular-nums">{selectedDay.recoveryScore != null ? `${selectedDay.recoveryScore}/100` : (tr ? 'Yetersiz Veri' : 'Insufficient')}</span>
+            <h2 className="text-base font-semibold">
+              {tr ? 'Toparlanma Skoru Dökümü:' : 'Recovery Breakdown:'}{' '}
+              <span className="tabular-nums text-[var(--vd-accent)]">
+                {selectedDay.recoveryScore != null ? `${selectedDay.recoveryScore}/100` : (tr ? 'Yetersiz Veri' : 'Insufficient')}
+              </span>
             </h2>
+            <p className="text-xs text-[var(--vd-ink-muted)]">
+              {tr ? 'Skor gizli bir algoritma değildir; mevcut her sensörün kişisel bazalına göre ağırlıklı ortalamasıdır.' : 'Fully transparent weighted average across each sensor’s personal baseline.'}
+            </p>
           </div>
-          <span className="font-mono text-[10px] text-[#9b958a]">{selectedDay.date} · normal-CDF(z)</span>
         </div>
-
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-left font-mono text-xs text-[#cfcac0]">
+        <div className="vd-table-wrap" tabIndex={0} role="region" aria-label={tr ? 'Skor dökümü' : 'Score breakdown'}>
+          <table className="vd-table">
             <thead>
-              <tr className="border-b border-[#2a2825] text-[10px] uppercase text-[#8f8a80]">
-                <th className="py-2 pr-3">{tr ? 'Bileşen' : 'Component'}</th>
-                <th className="py-2 pr-3">{tr ? 'Ölçüm' : 'Value'}</th>
-                <th className="py-2 pr-3">{tr ? 'Bazal' : 'Baseline'}</th>
-                <th className="py-2 pr-3">z</th>
-                <th className="py-2 pr-3">{tr ? 'Skor' : 'Sub'}</th>
-                <th className="py-2">{tr ? 'Ağırlık' : 'Wt'}</th>
+              <tr>
+                <th scope="col">{tr ? 'Bileşen' : 'Component'}</th>
+                <th scope="col">{tr ? 'Ölçüm' : 'Value'}</th>
+                <th scope="col">{tr ? 'Kişisel Bazal' : 'Baseline'}</th>
+                <th scope="col">{tr ? 'Sapma (z)' : 'z-score'}</th>
+                <th scope="col">{tr ? 'Alt Skor' : 'Sub-score'}</th>
+                <th scope="col">{tr ? 'Ağırlık' : 'Weight'}</th>
               </tr>
             </thead>
             <tbody>
               {(selectedDay.recoveryComponents || []).map((c) => (
-                <tr key={c.key} className="border-b border-[#201f1c]">
-                  <td className="py-2 pr-3 text-[#f4f1ea]">{tr ? c.labelTr : c.labelEn}</td>
-                  <td className="py-2 pr-3 tabular-nums">{c.raw}</td>
-                  <td className="py-2 pr-3 text-[#9b958a]">{c.baseline}</td>
-                  <td className="py-2 pr-3 tabular-nums">{c.z != null ? (c.z >= 0 ? `+${c.z}` : c.z) : '—'}</td>
-                  <td className="py-2 pr-3 tabular-nums">{c.score}/100</td>
-                  <td className="py-2 tabular-nums">{c.weight != null ? `%${Math.round(c.weight * 100)}` : '—'}</td>
+                <tr key={c.key}>
+                  <th scope="row">{tr ? c.labelTr : c.labelEn}</th>
+                  <td data-label={tr ? 'Ölçüm' : 'Value'} className="tabular-nums">{c.raw}</td>
+                  <td data-label={tr ? 'Bazal' : 'Baseline'} className="text-[var(--vd-ink-muted)] tabular-nums">{c.baseline}</td>
+                  <td data-label="z" className="tabular-nums">{c.z != null ? (c.z >= 0 ? `+${c.z}` : c.z) : '—'}</td>
+                  <td data-label={tr ? 'Alt Skor' : 'Sub'} className="tabular-nums font-semibold">{c.score}/100</td>
+                  <td data-label={tr ? 'Ağırlık' : 'Weight'} className="tabular-nums">{c.weight != null ? `%${Math.round(c.weight * 100)}` : '—'}</td>
                 </tr>
               ))}
               {!selectedDay.recoveryComponents?.length && (
-                <tr><td colSpan={6} className="py-3 text-[#9b958a]">{tr ? 'Bazal çizgi için en az 5 günlük veri gerekiyor.' : 'Minimum 5 baseline days required.'}</td></tr>
+                <tr><td colSpan={6} className="text-[var(--vd-ink-muted)]">{tr ? 'Bazal aralık oluşturmak için en az 5 günlük veri gerekiyor.' : 'At least 5 baseline days required.'}</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </section>
 
-      {/* Guided Resonance Breathing Timer */}
-      <BreathingTimer lang={lang} />
+      {/* Optional Cycle Insights (strictly opt-in via Profile!) */}
+      {profile?.cycleTrackingEnabled && (
+        <section className="vd-card p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CalendarHeart size={18} className="text-[var(--vd-rose-text)]" />
+              <div>
+                <h2 className="text-base font-semibold">{tr ? 'Döngü & Cilt Sıcaklığı Takibi' : 'Cycle & Temperature Insights'}</h2>
+                <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Yalnızca farkındalık amaçlıdır; doğum kontrolü veya tıbbi tanı için kullanılmaz.' : 'Awareness tracking only; not for contraception or clinical diagnosis.'}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onToggleCycleStart(selectedDay.date)}
+              className={selectedDay.cycleStart ? 'vd-btn-primary text-xs' : 'vd-btn text-xs'}
+            >
+              {selectedDay.cycleStart ? (tr ? 'Döngü 1. Gün İşaretli' : 'Day 1 Logged') : (tr ? 'Bugünü 1. Gün İşaretle' : 'Log Period Day 1')}
+            </button>
+          </div>
+          {cycleSummary ? (
+            <div className="grid gap-3 sm:grid-cols-3 text-xs">
+              <div className="vd-well p-3"><div className="text-[var(--vd-ink-muted)]">{tr ? 'Tahmini Gün' : 'Cycle Day'}</div><strong className="text-lg tabular-nums block mt-0.5">{cycleSummary.cycleDay ?? '—'}</strong></div>
+              <div className="vd-well p-3"><div className="text-[var(--vd-ink-muted)]">{tr ? 'Evre Eğilimi' : 'Phase Trend'}</div><strong className="text-sm block mt-1">{tr ? cycleSummary.phase.tr : cycleSummary.phase.en}</strong></div>
+              <div className="vd-well p-3"><div className="text-[var(--vd-ink-muted)]">{tr ? 'Tahmini Sonraki Başlangıç' : 'Est. Next Start'}</div><strong className="text-sm tabular-nums block mt-1">{cycleSummary.nextExpectedDate} ({cycleSummary.estimatedLengthDays}g)</strong></div>
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'İlk döngü başlangıç gününü işaretleyerek cilt sıcaklığı ve döngü takibini başlatabilirsin.' : 'Log your first cycle start day to enable temperature phase tracking.'}</p>
+          )}
+        </section>
+      )}
 
-      {/* Biometric Charts Grid */}
+      {/* Streaks & Records + Breathwork */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="vd-card p-5">
-          <h3 className="font-display text-base font-semibold mb-1">{tr ? 'lnRMSSD, 7g Ort. & SWC Bandı' : 'lnRMSSD & SWC (±0.5 SD)'}</h3>
-          <p className="font-mono text-[10px] text-[var(--vd-ink-muted)] mb-2">
-            CV%: {selectedDay.lnRmssd7dCvPct ?? '—'} · <a href={CITATIONS.plews2013.url} target="_blank" rel="noreferrer" className="text-[var(--vd-accent)] underline">Plews (2013)</a>
-          </p>
-          <TrendLineChart data={hrvData} color="#ff4d1c" secondaryColor="#10b981" height={165} onSelectPoint={(pt) => pt.fullDate && onSelectDate(pt.fullDate)} />
+        <section className="vd-card p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Award size={18} className="text-[var(--vd-accent)]" />
+            <h2 className="text-base font-semibold">{tr ? 'Seriler & Kişisel Rekorlar' : 'Streaks & Personal Records'}</h2>
+          </div>
+          <div className="grid grid-cols-3 gap-2.5">
+            {[
+              { label: tr ? '≥7 sa Uyku' : '≥7h Sleep', val: `${streaksRecords.streaks.sleepStreak}${tr ? 'g' : 'd'}` },
+              { label: tr ? 'Adım Hedefi' : 'Steps Goal', val: `${streaksRecords.streaks.stepsStreak}${tr ? 'g' : 'd'}` },
+              { label: tr ? 'Günlük Kayıt' : 'Journal', val: `${streaksRecords.streaks.journalStreak}${tr ? 'g' : 'd'}` }
+            ].map((s, i) => (
+              <div key={i} className="vd-well p-3 text-center">
+                <div className="text-2xl font-bold tabular-nums text-[var(--vd-accent)]">{s.val}</div>
+                <div className="text-[11px] text-[var(--vd-ink-muted)] mt-0.5">{s.label}</div>
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="vd-well px-3 py-2 flex justify-between"><span className="text-[var(--vd-ink-muted)]">{tr ? 'En İyi HRV' : 'Best HRV'}</span><strong className="tabular-nums">{streaksRecords.records.bestHrv ? `${streaksRecords.records.bestHrv.value} ms` : '—'}</strong></div>
+            <div className="vd-well px-3 py-2 flex justify-between"><span className="text-[var(--vd-ink-muted)]">{tr ? 'En Düşük Nabız' : 'Lowest RHR'}</span><strong className="tabular-nums">{streaksRecords.records.lowRhr ? `${streaksRecords.records.lowRhr.value} bpm` : '—'}</strong></div>
+            <div className="vd-well px-3 py-2 flex justify-between"><span className="text-[var(--vd-ink-muted)]">{tr ? 'En Uzun Uyku' : 'Longest Sleep'}</span><strong className="tabular-nums">{streaksRecords.records.bestSleep ? `${streaksRecords.records.bestSleep.value} sa` : '—'}</strong></div>
+            <div className="vd-well px-3 py-2 flex justify-between"><span className="text-[var(--vd-ink-muted)]">{tr ? 'En Yüksek Yük' : 'Peak Load'}</span><strong className="tabular-nums">{streaksRecords.records.maxTrimp ? `${streaksRecords.records.maxTrimp.value}` : '—'}</strong></div>
+          </div>
         </section>
 
-        <section className="vd-card p-5">
-          <h3 className="font-display text-base font-semibold mb-1">{tr ? 'İstirahat Kalp Atım Hızı (bpm)' : 'Resting HR (bpm)'}</h3>
-          <p className="font-mono text-[10px] text-[var(--vd-ink-muted)] mb-2">{selectedDay.restingHr ?? '—'} bpm</p>
-          <TrendLineChart data={rhrData} color="#2563eb" height={165} onSelectPoint={(pt) => pt.fullDate && onSelectDate(pt.fullDate)} />
+        <BreathingTimer lang={lang} />
+      </div>
+
+      {/* 30-Day Biometric Trends */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="vd-card p-5 space-y-2">
+          <div className="flex justify-between items-baseline">
+            <h2 className="text-base font-semibold">{tr ? 'HRV (lnRMSSD, 30 Gün)' : 'HRV (lnRMSSD, 30 Days)'}</h2>
+            <span className="text-xs text-[var(--vd-ink-muted)] tabular-nums">CV: {selectedDay.lnRmssd7dCvPct != null ? `%${selectedDay.lnRmssd7dCvPct}` : '—'}</span>
+          </div>
+          <TrendLineChart data={hrvData} color="var(--vd-accent)" secondaryColor="var(--vd-green)" height={168} onSelectPoint={(pt) => pt.fullDate && onSelectDate(pt.fullDate)} />
         </section>
 
-        <section className="vd-card p-5">
-          <h3 className="font-display text-base font-semibold mb-1">{tr ? 'Solunum Hızı (nefes/dk)' : 'Respiratory Rate (rpm)'}</h3>
-          <p className="font-mono text-[10px] text-[var(--vd-ink-muted)] mb-2">{selectedDay.respiratoryRate ?? '—'} rpm</p>
-          <TrendLineChart data={respData} color="#0d9488" height={155} onSelectPoint={(pt) => pt.fullDate && onSelectDate(pt.fullDate)} />
+        <section className="vd-card p-5 space-y-2">
+          <div className="flex justify-between items-baseline">
+            <h2 className="text-base font-semibold">{tr ? 'Dinlenme Nabzı (30 Gün)' : 'Resting HR (30 Days)'}</h2>
+            <span className="text-xs text-[var(--vd-ink-muted)] tabular-nums">{selectedDay.restingHr != null ? `${selectedDay.restingHr} bpm` : '—'}</span>
+          </div>
+          <TrendLineChart data={rhrData} color="var(--vd-sleep)" height={168} onSelectPoint={(pt) => pt.fullDate && onSelectDate(pt.fullDate)} />
         </section>
 
-        <section className="vd-card p-5">
-          <h3 className="font-display text-base font-semibold mb-1">{tr ? 'Kan Oksijeni SpO₂ (%)' : 'Blood Oxygen SpO₂ (%)'}</h3>
-          <p className="font-mono text-[10px] text-[var(--vd-ink-muted)] mb-2">{tr ? 'Referans eşik %95+' : 'Watch threshold <95%'}</p>
-          <TrendLineChart data={spo2Data} color="#6366f1" targetValue={95} unit="%" height={155} onSelectPoint={(pt) => pt.fullDate && onSelectDate(pt.fullDate)} />
+        <section className="vd-card p-5 space-y-2">
+          <h2 className="text-base font-semibold">{tr ? 'Solunum Hızı (nefes/dk)' : 'Respiratory Rate (rpm)'}</h2>
+          <TrendLineChart data={respData} color="var(--vd-teal)" height={158} onSelectPoint={(pt) => pt.fullDate && onSelectDate(pt.fullDate)} />
         </section>
 
-        <section className="vd-card p-5 lg:col-span-2">
-          <h3 className="font-display text-base font-semibold mb-1">{tr ? 'Cilt Sıcaklık Sapması (ΔT °C)' : 'Skin Temp Deviation (ΔT °C)'}</h3>
-          <TrendLineChart data={tempData} color="#d97706" unit="°" showZeroLine height={155} onSelectPoint={(pt) => pt.fullDate && onSelectDate(pt.fullDate)} />
+        <section className="vd-card p-5 space-y-2">
+          <h2 className="text-base font-semibold">{tr ? 'Kan Oksijeni SpO₂ (%)' : 'Blood Oxygen SpO₂ (%)'}</h2>
+          <TrendLineChart data={spo2Data} color="var(--vd-indigo)" targetValue={95} unit="%" height={158} onSelectPoint={(pt) => pt.fullDate && onSelectDate(pt.fullDate)} />
+        </section>
+
+        <section className="vd-card p-5 lg:col-span-2 space-y-2">
+          <h2 className="text-base font-semibold">{tr ? 'Cilt Sıcaklık Sapması (ΔT °C)' : 'Skin Temperature Deviation (ΔT °C)'}</h2>
+          <TrendLineChart data={tempData} color="var(--vd-amber)" unit="°" showZeroLine height={158} onSelectPoint={(pt) => pt.fullDate && onSelectDate(pt.fullDate)} />
         </section>
       </div>
     </div>

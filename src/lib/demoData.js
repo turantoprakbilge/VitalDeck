@@ -1,7 +1,7 @@
 /**
  * Deterministic 35-day SYNTHETIC physiological dataset strictly for UI preview
  * and algorithmic verification. OFF by default — requires explicit user opt-in
- * and renders loud "SENTETİK DEMO" warnings on every screen.
+ * and renders a clear demo notice banner.
  */
 import { computeProvenanceAudit } from './schema.js';
 
@@ -28,6 +28,7 @@ export function buildAcademicDemoDataset() {
   const skinTempDeltas = [];
   const heartRateSamples = [];
   const journal = [];
+  const meals = [];
   const ORIGIN = 'demo-synthetic';
 
   for (let i = 34; i >= 0; i--) {
@@ -35,24 +36,26 @@ export function buildAcademicDemoDataset() {
     const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const isWeekend = d.getDay() === 0 || d.getDay() === 6;
 
-    // Simulate realistic mild immune/strain dip around days 8-9 ago
     const immuneEvent = i === 8 || i === 9;
     const hardDay = !immuneEvent && (i % 4 === 1 || i % 7 === 3);
     const alcoholTag = (i === 5 || i === 12 || i === 19 || i === 26 || i === 33);
     const lateCaffeine = (i % 5 === 0 && !isWeekend);
     const magnesium = (i % 3 === 0 || i % 5 === 2);
+    const lateMeal = (i % 4 === 2);
 
     const tags = [];
     if (alcoholTag) tags.push('alcohol');
     if (lateCaffeine) tags.push('caffeine_late');
     if (magnesium) tags.push('magnesium');
+    if (lateMeal) tags.push('late_meal');
     if (immuneEvent) tags.push('sick_symptoms');
     if (hardDay && i % 8 === 1) tags.push('sauna');
 
     const prevAlcohol = ((i + 1) === 5 || (i + 1) === 12 || (i + 1) === 19 || (i + 1) === 26 || (i + 1) === 33);
+    const prevLateMeal = ((i + 1) % 4 === 2);
 
     const baseRhr = 52 + (rng() - 0.5) * 3.0;
-    const restingHr = Number((baseRhr + (prevAlcohol ? 4.8 : 0) + (immuneEvent ? 7.2 : 0) + (hardDay ? 1.4 : 0)).toFixed(1));
+    const restingHr = Number((baseRhr + (prevAlcohol ? 4.8 : 0) + (prevLateMeal ? 1.6 : 0) + (immuneEvent ? 7.2 : 0) + (hardDay ? 1.4 : 0)).toFixed(1));
 
     const baseHrv = 68 + (rng() - 0.5) * 14;
     const hrvRmssdMs = Number(Math.max(24, baseHrv - (prevAlcohol ? 17 : 0) - (immuneEvent ? 23 : 0) - (hardDay ? 5 : 0) + (magnesium ? 3 : 0)).toFixed(1));
@@ -88,14 +91,14 @@ export function buildAcademicDemoDataset() {
       origins: [ORIGIN]
     });
 
-    // Intraday 24h HR curve for last 3 days (for Fitbit/WHOOP stress & timeline demo)
-    if (i <= 2) {
+    // Intraday 24h HR curve for last 5 days
+    if (i <= 4) {
       for (let hr = 0; hr < 24; hr++) {
-        for (const min of [0, 30]) {
+        for (const min of [0, 20, 40]) {
           const dt = new Date(d.getTime() + (hr * 60 + min) * 60000);
           let bpm = restingHr + 6;
           if (hr < 7) bpm = restingHr + 1 + Math.sin(hr) * 2;
-          else if (hr >= 18 && hr < 19 && hardDay) bpm = restingHr + 86 + (rng() - 0.5) * 14;
+          else if (hr >= 18 && hr < 19 && hardDay) bpm = restingHr + 86 + (rng() - 0.5) * 18;
           else if (hr >= 9 && hr <= 17) bpm = restingHr + 14 + (rng() * 14) + (lateCaffeine && hr >= 14 ? 9 : 0);
           else bpm = restingHr + 10 + rng() * 8;
           heartRateSamples.push({ time: dt.toISOString(), bpm: Math.round(bpm), source: ORIGIN });
@@ -103,7 +106,7 @@ export function buildAcademicDemoDataset() {
       }
     }
 
-    // Add 2 afternoon naps to demonstrate separate nap tracking
+    // Afternoon naps
     if (i === 1 || i === 10) {
       const napStart = new Date(d.getTime() + 14 * 3600000);
       const napEnd = new Date(napStart.getTime() + 35 * 60000);
@@ -121,9 +124,8 @@ export function buildAcademicDemoDataset() {
     hrvSamples.push({ time: `${dateStr}T04:15:00`, rmssdMs: hrvRmssdMs, source: ORIGIN });
     skinTempDeltas.push({ time: `${dateStr}T03:30:00`, deltaC: skinTempDeltaC, baselineC: 36.1, source: ORIGIN });
 
-    // Sleep session with realistic 90-min stage architecture + HR curve
     const bedDelayMin = (isWeekend ? 65 : 0) + (prevAlcohol ? 35 : 0) + Math.round((rng() - 0.5) * 40);
-    const sleepStart = new Date(d.getTime() - 60 * 60000 + bedDelayMin * 60000); // ~23:00 base
+    const sleepStart = new Date(d.getTime() - 60 * 60000 + bedDelayMin * 60000);
     const tibMin = Math.round((isWeekend ? 495 : 445) + (rng() - 0.5) * 55 - (prevAlcohol ? 28 : 0));
     const sleepEnd = new Date(sleepStart.getTime() + tibMin * 60000);
 
@@ -158,7 +160,6 @@ export function buildAcademicDemoDataset() {
       stages.push({ startTime: new Date(cursor).toISOString(), endTime: sleepEnd.toISOString(), stage: 'light' });
     }
 
-    // Attach nocturnal HR curve (nadir near 50-65% of sleep)
     const hrSamples = [];
     const totalPoints = 30;
     for (let k = 0; k < totalPoints; k++) {
@@ -187,26 +188,41 @@ export function buildAcademicDemoDataset() {
         endTime: new Date(wkStart.getTime() + dur * 60000).toISOString(),
         durationMin: dur,
         type: wkType,
-        title: wkType === 'running' ? 'Zone 2–4 Tempo Koşu (Demo)' : 'Güç Antrenmanı (Demo)',
+        title: wkType === 'running' ? 'Tempo Koşu' : 'Güç Antrenmanı',
         avgHr,
         maxHr: avgHr + 24,
         calories: Math.round(dur * (wkType === 'running' ? 11.2 : 6.8)),
         rpe: wkType === 'running' ? 7 : 6,
+        exercises: wkType === 'strength' ? [
+          { name: 'Squat', sets: 4, reps: 6, weightKg: 80 + Math.round((34 - i) / 7) * 2.5 },
+          { name: 'Bench Press', sets: 4, reps: 8, weightKg: 65 },
+          { name: 'Barbell Row', sets: 3, reps: 10, weightKg: 55 }
+        ] : undefined,
         source: ORIGIN
       });
     }
+
+    // Meal logs for postprandial correlation preview
+    meals.push({
+      id: `demo-meal-${dateStr}-dinner`,
+      date: dateStr,
+      time: lateMeal ? '21:45' : '19:00',
+      tag: lateMeal ? 'heavy' : 'balanced',
+      label: lateMeal ? 'Geç Akşam Yemeği' : 'Akşam Yemeği',
+      source: ORIGIN
+    });
 
     journal.push({
       date: dateStr,
       tags,
       rpe: hardDay ? 7 : (immuneEvent ? 8 : 3),
       morningFeeling: immuneEvent ? 2 : (prevAlcohol ? 3 : 4),
-      note: immuneEvent ? 'Hafif kırgınlık / boğaz ağrısı (sentetik senaryo)' : ''
+      note: immuneEvent ? 'Hafif kırgınlık / boğaz ağrısı (örnek senaryo)' : ''
     });
   }
 
   const ds = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     updatedAt: new Date().toISOString(),
     sleepSessions,
     dailyMetrics,
@@ -214,7 +230,8 @@ export function buildAcademicDemoDataset() {
     heartRateSamples,
     hrvSamples,
     skinTempDeltas,
-    journal
+    journal,
+    meals
   };
   ds.sources = computeProvenanceAudit(ds);
   return ds;

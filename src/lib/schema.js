@@ -3,7 +3,7 @@
  * Zero invented defaults — missing metrics remain strictly `null`.
  */
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const DEFAULT_PROFILE = {
   name: '',
@@ -12,22 +12,25 @@ export const DEFAULT_PROFILE = {
   targetSleepHours: 7.5,
   targetWakeTime: '07:00',
   stepsGoal: 8500,
-  azmWeeklyGoal: 150, // WHO 2020
+  azmWeeklyGoal: 150,
   hydrationGoalMl: 2500,
-  measuredHrMax: null, // Optional user-measured override (Tanaka used when null)
+  measuredHrMax: null, // Optional user-measured override
   weightKg: null,
   heightCm: null,
-  restMode: false, // Oura-style Rest Mode: relaxes strain target during illness/recovery
+  restMode: false,
+  cycleTrackingEnabled: false, // Optional opt-in (hidden by default)
+  cycleLengthDays: 28,
   isWorkdayFn: 'mon-fri'
 };
 
 export const DEFAULT_SETTINGS = {
-  theme: 'broadsheet', // 'broadsheet' | 'carbon'
+  theme: 'dark', // 'dark' | 'light' (auto-migrates legacy 'carbon'/'broadsheet')
   lang: 'tr', // 'tr' | 'en'
-  demoMode: false, // STRICTLY OFF by default so real users never confuse demo with real sensor data
+  demoMode: false,
   aiProvider: 'local', // 'local' | 'toprak-ai' | 'gemini' | 'openai'
   aiBaseUrl: 'https://toprak.tail4c4803.ts.net:8443/v1',
   aiModel: 'gemini/gemini-helium',
+  geminiModel: 'gemini-4-hydrogen',
   aiApiKey: '',
   syncDesktopUrl: '',
   syncToken: '',
@@ -45,28 +48,41 @@ export const JOURNAL_TAGS = [
   { id: 'sick_symptoms', tr: 'Hastalık / Kırgınlık', en: 'Illness Symptoms', polarity: 'watch' },
   { id: 'magnesium', tr: 'Magnezyum', en: 'Magnesium', polarity: 'support' },
   { id: 'sauna', tr: 'Sauna / Sıcak', en: 'Sauna / Heat', polarity: 'support' },
-  { id: 'cold_plunge', tr: 'Soğuk Duş / Buz', en: 'Cold Exposure', polarity: 'support' },
+  { id: 'cold_plunge', tr: 'Soğuk Duş', en: 'Cold Exposure', polarity: 'support' },
   { id: 'meditation', tr: 'Nefes / Meditasyon', en: 'Breathwork / Meditation', polarity: 'support' },
   { id: 'creatine', tr: 'Kreatin', en: 'Creatine', polarity: 'neutral' },
-  { id: 'travel', tr: 'Seyahat / Zaman Farkı', en: 'Travel / Time Zone', polarity: 'watch' }
+  { id: 'travel', tr: 'Seyahat / Saat Farkı', en: 'Travel / Time Zone', polarity: 'watch' },
+  { id: 'strength_sore', tr: 'Kas Ağrısı', en: 'Muscle Soreness', polarity: 'watch' },
+  { id: 'morning_sun', tr: 'Sabah Güneşi', en: 'Morning Sunlight', polarity: 'support' }
 ];
 
-/**
- * Empty dataset structure. Every array holds timestamped ISO entries
- * carrying a `source` string (e.g. 'com.heytap.health', 'takeout-csv', 'demo-synthetic').
- */
+export const MEAL_TAGS = [
+  { id: 'light', tr: 'Hafif', en: 'Light' },
+  { id: 'balanced', tr: 'Dengeli', en: 'Balanced' },
+  { id: 'heavy', tr: 'Ağır', en: 'Heavy' },
+  { id: 'high_carb', tr: 'Karbonhidratlı', en: 'High Carb' },
+  { id: 'high_protein', tr: 'Proteinli', en: 'High Protein' },
+  { id: 'sugary', tr: 'Şekerli', en: 'Sugary' }
+];
+
+export function normalizeTheme(raw) {
+  if (raw === 'light' || raw === 'broadsheet') return 'light';
+  return 'dark';
+}
+
 export function createEmptyDataset() {
   return {
     schemaVersion: SCHEMA_VERSION,
     updatedAt: null,
-    sources: {}, // { metricKey: { origins: string[], count: number, lastSeen: string } }
+    sources: {},
     sleepSessions: [],
-    dailyMetrics: [], // keyed by date 'YYYY-MM-DD'
-    workouts: [],
+    dailyMetrics: [], // keyed by 'YYYY-MM-DD'
+    workouts: [], // { startTime, endTime, durationMin, type, title, avgHr, maxHr, calories, rpe, exercises: [{ name, sets, reps, weightKg }], source }
     heartRateSamples: [], // { time: ISO, bpm: number, source }
     hrvSamples: [], // { time: ISO, rmssdMs: number, source }
     skinTempDeltas: [], // { time: ISO, deltaC: number, baselineC: number|null, source }
-    journal: [] // { date: 'YYYY-MM-DD', tags: string[], rpe: number|null, note: string }
+    journal: [], // { date, tags: string[], rpe, morningFeeling, hydrationMl, note, cycleStart?: boolean, cycleSymptoms?: string[] }
+    meals: [] // { id, date, time: 'HH:MM', tag: string, label: string, source }
   };
 }
 
@@ -82,6 +98,35 @@ export function localDateKey(value) {
 }
 
 export const isoDateKey = localDateKey;
+
+export function addCalendarDays(dateKey, deltaDays) {
+  const [y, m, d] = String(dateKey).split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  dt.setDate(dt.getDate() + deltaDays);
+  return localDateKey(dt);
+}
+
+export function diffCalendarDays(aKey, bKey) {
+  const [ya, ma, da] = String(aKey).split('-').map(Number);
+  const [yb, mb, db] = String(bKey).split('-').map(Number);
+  const ua = Date.UTC(ya, (ma || 1) - 1, da || 1);
+  const ub = Date.UTC(yb, (mb || 1) - 1, db || 1);
+  return Math.round((ub - ua) / 86400000);
+}
+
+export function hasAnyRecords(ds) {
+  if (!ds || typeof ds !== 'object') return false;
+  return Boolean(
+    ds.dailyMetrics?.length ||
+    ds.sleepSessions?.length ||
+    ds.workouts?.length ||
+    ds.hrvSamples?.length ||
+    ds.skinTempDeltas?.length ||
+    ds.heartRateSamples?.length ||
+    ds.journal?.length ||
+    ds.meals?.length
+  );
+}
 
 export function mergeDatasets(existing, incoming) {
   const base = existing ? { ...createEmptyDataset(), ...existing } : createEmptyDataset();
@@ -116,9 +161,13 @@ export function mergeDatasets(existing, incoming) {
     const k = sleepKey(s);
     if (!k) continue;
     const prev = sleepMap.get(k);
-    // Keep session with richer stage data if duplicate
     if (!prev || (s.stages?.length || 0) >= (prev.stages?.length || 0)) {
-      sleepMap.set(k, s);
+      sleepMap.set(k, {
+        ...prev,
+        ...s,
+        stages: (s.stages?.length || 0) >= (prev?.stages?.length || 0) ? (s.stages || []) : (prev?.stages || []),
+        hrSamples: (s.hrSamples?.length || 0) >= (prev?.hrSamples?.length || 0) ? (s.hrSamples || []) : (prev?.hrSamples || [])
+      });
     }
   }
   next.sleepSessions = Array.from(sleepMap.values()).sort((a, b) => new Date(a.startTime) - new Date(b.startTime));
@@ -129,7 +178,12 @@ export function mergeDatasets(existing, incoming) {
     const t = new Date(w.startTime).getTime();
     if (Number.isNaN(t)) continue;
     const k = `${Math.round(t / 60000)}|${w.type || 'unknown'}`;
-    wkMap.set(k, { ...(wkMap.get(k) || {}), ...w });
+    const prev = wkMap.get(k) || {};
+    wkMap.set(k, {
+      ...prev,
+      ...w,
+      exercises: Array.isArray(w.exercises) && w.exercises.length ? w.exercises : (prev.exercises || undefined)
+    });
   }
   next.workouts = Array.from(wkMap.values()).sort((a, b) => new Date(a.startTime) - new Date(b.startTime));
 
@@ -151,23 +205,40 @@ export function mergeDatasets(existing, incoming) {
   }
   next.skinTempDeltas = Array.from(tempMap.values()).sort((a, b) => new Date(a.time) - new Date(b.time));
 
-  // HR samples keep bounded (last ~25,000 samples ≈ 2–3 weeks continuous 1-min)
+  // HR samples bounded (~30,000 samples ≈ 3 weeks continuous 1-min)
   const hrMap = new Map();
   for (const r of [...(base.heartRateSamples || []), ...(incoming.heartRateSamples || [])]) {
     const t = new Date(r.time).getTime();
     if (Number.isNaN(t) || !Number.isFinite(r.bpm)) continue;
     hrMap.set(Math.round(t / 60000), r);
   }
-  const hrSorted = Array.from(hrMap.values()).sort((a, b) => new Date(a.time) - new Date(b.time));
-  next.heartRateSamples = hrSorted.slice(-25000);
+  next.heartRateSamples = Array.from(hrMap.values())
+    .sort((a, b) => new Date(a.time) - new Date(b.time))
+    .slice(-30000);
 
-  // Journal merge by date
+  // Journal merge by date (preserving fields not overwritten)
   const jMap = new Map();
-  for (const j of base.journal || []) if (j?.date) jMap.set(j.date, j);
-  for (const j of incoming.journal || []) if (j?.date) jMap.set(j.date, j);
+  for (const j of base.journal || []) if (j?.date) jMap.set(j.date, { ...j });
+  for (const j of incoming.journal || []) {
+    if (!j?.date) continue;
+    const prev = jMap.get(j.date) || {};
+    jMap.set(j.date, {
+      ...prev,
+      ...j,
+      tags: Array.isArray(j.tags) ? Array.from(new Set([...(prev.tags || []), ...j.tags])) : (prev.tags || [])
+    });
+  }
   next.journal = Array.from(jMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 
-  // Recompute source provenance audit map
+  // Meals merge by id or (date + time + label)
+  const mealMap = new Map();
+  for (const m of [...(base.meals || []), ...(incoming.meals || [])]) {
+    if (!m?.date || !m?.time) continue;
+    const k = m.id || `${m.date}|${m.time}|${m.label || ''}`;
+    mealMap.set(k, m);
+  }
+  next.meals = Array.from(mealMap.values()).sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+
   if (incoming.diagnostics) next.diagnostics = { ...(base.diagnostics || {}), ...incoming.diagnostics };
   next.sources = computeProvenanceAudit(next);
   return next;

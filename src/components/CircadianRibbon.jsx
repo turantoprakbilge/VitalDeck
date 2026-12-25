@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Sun, Sunrise, Brain, Dumbbell, Coffee, Moon, BedDouble } from 'lucide-react';
 
 function parseHHMM(str, fallbackH) {
@@ -16,7 +16,15 @@ function fmtHour(h) {
 
 export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
   const tr = lang === 'tr';
-  const wakeH = parseHHMM(sleepPlanner?.targetWakeTime, 7.5);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [userPickedId, setUserPickedId] = useState(null);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  const wakeH = parseHHMM(sleepPlanner?.targetWakeTime, 7.0);
   const bedH = parseHHMM(sleepPlanner?.performBedtime, 23.0);
 
   const bedOffset = useMemo(() => {
@@ -27,128 +35,91 @@ export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
   const phases = useMemo(() => {
     const at = (off) => (wakeH + off) % 24;
     const windStart = Math.max(11.5, bedOffset - 1.5);
-    const cutoffEnd = Math.min(7.5, Math.max(6.0, bedOffset - 9));
+    const cutoffEnd = Math.min(7.5, Math.max(5.5, bedOffset - 9));
     return [
       {
-        id: 'light',
-        startOff: 0,
-        endOff: 1.5,
-        start: at(0),
-        end: at(1.5),
-        label: tr ? 'Gün Işığı & Kortizol' : 'Sunlight & Cortisol',
-        short: tr ? 'Işık' : 'Light',
-        color: '#f59e0b',
-        icon: Sunrise,
+        id: 'light', startOff: 0, endOff: 1.5, start: at(0), end: at(1.5),
+        label: tr ? 'Gün Işığı' : 'Morning Light', short: tr ? 'Işık' : 'Light',
+        color: '#f59e0b', icon: Sunrise,
         tip: tr
-          ? 'Uyanıştan sonraki 30–60 dk içinde 10 dk gün ışığı al; gece melatonin zamanlayıcısını kalibre eder.'
-          : 'Get 10 min of outdoor daylight within 30–60 min of waking to anchor your melatonin timer.',
+          ? 'Uyanıştan sonraki ilk saat içinde 10–15 dk gün ışığı almak biyolojik saati ve akşam uyku sinyalini dengeler.'
+          : '10–15 min of daylight in the first hour after waking anchors your circadian clock and evening melatonin timing.'
       },
       {
-        id: 'focus',
-        startOff: 1.5,
-        endOff: 5.5,
-        start: at(1.5),
-        end: at(5.5),
-        label: tr ? 'Bilişsel Zirve' : 'Cognitive Peak',
-        short: tr ? 'Odak' : 'Focus',
-        color: '#3b82f6',
-        icon: Brain,
+        id: 'focus', startOff: 1.5, endOff: 5.5, start: at(1.5), end: at(5.5),
+        label: tr ? 'Odak Penceresi' : 'Focus Window', short: tr ? 'Odak' : 'Focus',
+        color: '#38bdf8', icon: Brain,
         tip: tr
-          ? 'Kortizol + vücut sıcaklığı yükselişte: en zor analitik işleri ve derin odak bloklarını buraya koy.'
-          : 'Alertness and prefrontal drive peak here — reserve this window for deep analytical work.',
+          ? 'Uyanıklık düzeyinin yüksek olduğu bu aralık zor ve derin odak gerektiren işler için uygundur.'
+          : 'Alertness typically peaks here — ideal for deep, demanding mental work.'
       },
       {
-        id: 'caffeine',
-        startOff: 5.5,
-        endOff: cutoffEnd,
-        start: at(5.5),
-        end: at(cutoffEnd),
-        label: tr ? 'Kafein Kesme' : 'Caffeine Cutoff',
-        short: tr ? 'Kafein' : 'Cutoff',
-        color: '#ff5722',
-        icon: Coffee,
+        id: 'caffeine', startOff: 5.5, endOff: cutoffEnd, start: at(5.5), end: at(cutoffEnd),
+        label: tr ? 'Kafein Sınırı' : 'Caffeine Cutoff', short: tr ? 'Kafein' : 'Cutoff',
+        color: '#f97316', icon: Coffee,
         tip: tr
-          ? `Yarılanma ömrü ~6 saat: derin uykuyu korumak için son kafeini ${fmtHour(at(cutoffEnd))} civarında bırak.`
-          : `With ~6h half-life, stop caffeine around ${fmtHour(at(cutoffEnd))} to protect slow-wave sleep.`,
+          ? `Derin uykuyu korumak için son kafeini ${fmtHour(at(cutoffEnd))} civarında kesmek yararlıdır.`
+          : `Stop caffeine around ${fmtHour(at(cutoffEnd))} to help protect slow-wave sleep depth.`
       },
       {
-        id: 'train',
-        startOff: cutoffEnd,
-        endOff: windStart,
-        start: at(cutoffEnd),
-        end: at(windStart),
-        label: tr ? 'Performans & Antrenman' : 'Prime Training',
-        short: tr ? 'Efor' : 'Train',
-        color: '#10b981',
-        icon: Dumbbell,
+        id: 'train', startOff: cutoffEnd, endOff: windStart, start: at(cutoffEnd), end: at(windStart),
+        label: tr ? 'Antrenman Penceresi' : 'Training Window', short: tr ? 'Efor' : 'Train',
+        color: '#10b981', icon: Dumbbell,
         tip: tr
-          ? 'Çekirdek vücut sıcaklığı ve nöromusküler reaksiyon en yüksek seviyede — kuvvet & HIIT için ideal.'
-          : 'Core body temperature and power output peak in the afternoon/evening — ideal for strength/HIIT.',
+          ? 'Vücut sıcaklığı ve kas koordinasyonu genellikle öğleden sonra/erken akşam zirve yapar.'
+          : 'Body temperature and coordination typically peak in the afternoon/early evening.'
       },
       {
-        id: 'wind',
-        startOff: windStart,
-        endOff: bedOffset,
-        start: at(windStart),
-        end: at(bedOffset),
-        label: tr ? 'Melatonin Hazırlık' : 'Wind-Down',
-        short: tr ? 'Sakin' : 'Calm',
-        color: '#8b5cf6',
-        icon: Moon,
+        id: 'wind', startOff: windStart, endOff: bedOffset, start: at(windStart), end: at(bedOffset),
+        label: tr ? 'Geceye Hazırlık' : 'Wind-Down', short: tr ? 'Sakin' : 'Calm',
+        color: '#818cf8', icon: Moon,
         tip: tr
-          ? 'Parlak ekranları kıs, oda sıcaklığını ~18°C tut ve 4–6 dk rezonans nefesle vagal tonusu artır.'
-          : 'Dim overhead lighting, cool the room (~18°C), and do 4–6 min resonance breathing.',
+          ? 'Işıkları kıs, ağır öğünlerden kaçın ve birkaç dakika yavaş nefes egzersizi yap.'
+          : 'Dim lights, avoid heavy meals, and try a few minutes of slow-paced breathing.'
       },
       {
-        id: 'sleep',
-        startOff: bedOffset,
-        endOff: 24,
-        start: at(bedOffset),
-        end: at(0),
-        label: tr ? 'Hedef Uyku' : 'Target Sleep',
-        short: tr ? 'Uyku' : 'Sleep',
-        color: '#1e3a8a',
-        icon: BedDouble,
+        id: 'sleep', startOff: bedOffset, endOff: 24, start: at(bedOffset), end: at(0),
+        label: tr ? 'Hedef Uyku' : 'Sleep Window', short: tr ? 'Uyku' : 'Sleep',
+        color: '#4f46e5', icon: BedDouble,
         tip: tr
-          ? `Önerilen yatış: ${sleepPlanner?.performBedtime || fmtHour(bedH)} · Uyanış: ${sleepPlanner?.targetWakeTime || fmtHour(wakeH)}.`
-          : `Recommended bedtime: ${sleepPlanner?.performBedtime || fmtHour(bedH)} · Wake: ${sleepPlanner?.targetWakeTime || fmtHour(wakeH)}.`,
-      },
+          ? `Planlanan yatış: ${sleepPlanner?.performBedtime || fmtHour(bedH)} · Uyanış: ${sleepPlanner?.targetWakeTime || fmtHour(wakeH)}.`
+          : `Target bedtime: ${sleepPlanner?.performBedtime || fmtHour(bedH)} · Wake: ${sleepPlanner?.targetWakeTime || fmtHour(wakeH)}.`
+      }
     ];
   }, [wakeH, bedH, bedOffset, sleepPlanner, tr]);
 
-  const now = new Date();
+  const now = new Date(nowTick);
   const nowH = now.getHours() + now.getMinutes() / 60;
   const nowOffset = ((nowH - wakeH) + 24) % 24;
   const nowPct = (nowOffset / 24) * 100;
   const currentPhaseId = phases.find((p) => nowOffset >= p.startOff && nowOffset < p.endOff)?.id || 'focus';
 
-  const [activeId, setActiveId] = useState(currentPhaseId);
-  const active = phases.find((p) => p.id === activeId) || phases[0];
+  const active = phases.find((p) => p.id === (userPickedId || currentPhaseId)) || phases[0];
   const ActiveIcon = active.icon;
   const ticks = [0, 6, 12, 18, 24].map((o) => fmtHour(wakeH + o));
+  const chronoLabel = chronotype ? (tr ? chronotype.typeTr : chronotype.typeEn) : null;
 
   return (
-    <section className="vd-card p-4 space-y-3" aria-label={tr ? '24 Saatlik Sirkadiyen Ritim' : '24-Hour Circadian Rhythm'}>
+    <section className="vd-card p-5 space-y-3.5" aria-label={tr ? '24 Saatlik Günlük Ritim' : '24-Hour Circadian Rhythm'}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Sun size={16} className="text-[#ff5722]" />
+        <div className="flex items-center gap-2.5">
+          <div className="h-9 w-9 rounded-xl bg-[var(--vd-accent-soft)] flex items-center justify-center shrink-0">
+            <Sun size={18} className="text-[var(--vd-accent)]" />
+          </div>
           <div>
-            <h3 className="font-display text-base font-semibold leading-none">
-              {tr ? '24 Saatlik Sirkadiyen Pencere' : '24-Hour Circadian Windows'}
-            </h3>
-            <p className="font-mono text-[10px] text-[var(--vd-ink-muted)] mt-0.5">
-              {chronotype?.labelTr || chronotype?.labelEn ? `${tr ? (chronotype.labelTr || chronotype.label) : (chronotype.labelEn || chronotype.label)} · ` : ''}
+            <h3 className="text-base font-semibold leading-tight">{tr ? 'Günlük Sirkadiyen Ritim' : 'Daily Circadian Schedule'}</h3>
+            <p className="text-xs text-[var(--vd-ink-muted)]">
+              {chronoLabel ? `${chronoLabel} · ` : ''}
               {tr ? `Uyanış ${fmtHour(wakeH)} → Yatış ${fmtHour(bedH)}` : `Wake ${fmtHour(wakeH)} → Bed ${fmtHour(bedH)}`}
             </p>
           </div>
         </div>
-        <span className="font-mono text-[10px] font-bold rounded-full px-2.5 py-0.5 bg-[var(--vd-accent-soft)] text-[var(--vd-accent)]">
-          {tr ? 'ŞU AN' : 'NOW'} {fmtHour(nowH)}
+        <span className="vd-pill bg-[var(--vd-accent-soft)] text-[var(--vd-accent)] tabular-nums">
+          {tr ? 'Şu an' : 'Now'} {fmtHour(nowH)}
         </span>
       </div>
 
-      {/* Interactive 24h bar anchored at wake time with live time needle */}
-      <div className="vd-circadian-track" role="tablist" aria-label={tr ? 'Biyolojik pencereler' : 'Biological windows'}>
+      <div className="vd-circadian-track" role="tablist" aria-label={tr ? 'Günlük pencereler' : 'Daily windows'}>
         {phases.map((ph) => {
           const span = Math.max(0.5, ph.endOff - ph.startOff);
           const isSelected = ph.id === active.id;
@@ -158,7 +129,7 @@ export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
               type="button"
               role="tab"
               aria-selected={isSelected}
-              onClick={() => setActiveId(ph.id)}
+              onClick={() => setUserPickedId(ph.id)}
               className={`vd-circ-seg${isSelected ? ' is-active' : ''}`}
               style={{ flex: `${span} 0 0%`, '--ph-c': ph.color }}
               title={`${ph.label} (${fmtHour(ph.start)}–${fmtHour(ph.end)})`}
@@ -172,19 +143,19 @@ export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
         </div>
       </div>
 
-      <div className="vd-circ-hours font-mono">
+      <div className="flex justify-between text-[11px] text-[var(--vd-ink-muted)] tabular-nums -mt-1.5">
         {ticks.map((lbl, idx) => <span key={idx}>{lbl}</span>)}
       </div>
 
-      <div className="vd-circ-tip">
-        <span className="vd-circ-tip-ico" style={{ background: active.color }}>
-          <ActiveIcon size={14} color="#faf7f0" />
+      <div className="vd-well p-3 flex items-start gap-3">
+        <span className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: active.color }}>
+          <ActiveIcon size={15} color="#ffffff" />
         </span>
         <div className="min-w-0">
-          <div className="font-mono text-[10.5px] font-bold">
-            {active.label} <span className="text-[var(--vd-ink-muted)] font-normal">· {fmtHour(active.start)} – {fmtHour(active.end)}</span>
+          <div className="text-xs font-semibold text-[var(--vd-ink)]">
+            {active.label} <span className="font-normal text-[var(--vd-ink-muted)] tabular-nums">· {fmtHour(active.start)} – {fmtHour(active.end)}</span>
           </div>
-          <p className="text-xs text-[var(--vd-ink-secondary)] mt-0.5 leading-snug">{active.tip}</p>
+          <p className="text-xs text-[var(--vd-ink-2)] mt-0.5 leading-relaxed">{active.tip}</p>
         </div>
       </div>
     </section>

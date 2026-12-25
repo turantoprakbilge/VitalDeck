@@ -1,27 +1,43 @@
 import React, { useRef, useState } from 'react';
-import { Send, FlaskConical, AlertCircle, Sparkles, Square } from 'lucide-react';
+import { Send, FlaskConical, AlertCircle, Sparkles, Square, TrendingUp, TrendingDown, Minus, Utensils, Trash2 } from 'lucide-react';
 import { SafeMarkdown } from './SafeMarkdown.jsx';
 import { askScientificCoach } from '../lib/aiCoach.js';
-import { CITATION_LIST } from '../lib/citations.js';
+import { MEAL_TAGS } from '../lib/schema.js';
 
-export function InsightsView({ lang, correlations, journalImpacts, telemetryContext, settings, isDemo, chat, onChatChange }) {
+function fmtP(val) {
+  if (val == null) return '—';
+  if (val < 0.001) return '<0.001';
+  return val.toFixed(3);
+}
+
+export function InsightsView({
+  lang, correlations, journalImpacts, period7, period30, selectedDay,
+  meals, telemetryContext, settings, isDemo, chat, onChatChange, onDeleteMeal, onOpenManual
+}) {
   const tr = lang === 'tr';
+  const [periodMode, setPeriodMode] = useState('7d');
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [showRefs, setShowRefs] = useState(false);
   const abortRef = useRef(null);
+
+  const periodData = periodMode === '30d' ? period30 : period7;
+  const mealTagLabel = (id) => {
+    const m = MEAL_TAGS.find((t) => t.id === id);
+    return m ? (tr ? m.tr : m.en) : id;
+  };
+  const recentMeals = [...(meals || [])].sort((a, b) => `${b.date}T${b.time}`.localeCompare(`${a.date}T${a.time}`)).slice(0, 12);
 
   const presets = tr
     ? [
-        'Son 14 günde HRV ve uyku eğilimimi bilimsel olarak özetle.',
-        'Bugün yüksek yoğunluklu antrenman yapmaya uygun muyum?',
-        'Verilerimde istatistiksel olarak anlamlı hangi ilişkiler var?'
+        'Son 14 günde HRV ve uyku eğilimimi sade biçimde özetle.',
+        'Bugün yoğun antrenman yapmaya uygun muyum?',
+        'Verilerimde güvenilir hangi ilişkiler görünüyor?'
       ]
     : [
-        'Summarize my 14-day HRV and sleep trend scientifically.',
-        'Am I ready for high-intensity training today?',
-        'Which associations in my data are statistically meaningful?'
+        'Summarize my 14-day HRV and sleep trends plainly.',
+        'Am I ready for a hard workout today?',
+        'Which reliable patterns appear in my data?'
       ];
 
   const handleAsk = async (textToAsk) => {
@@ -45,43 +61,156 @@ export function InsightsView({ lang, correlations, journalImpacts, telemetryCont
   };
 
   return (
-    <div className="space-y-4">
-      <section className="vd-card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-2"><FlaskConical size={18} className="text-[var(--vd-accent)]" /><h2 className="font-display text-xl font-semibold">{tr ? 'Kişisel İstatistiksel Korelasyonlar' : 'Personal Correlations'}</h2></div>
-          <span className="font-mono text-[10px] rounded bg-[var(--vd-surface-alt)] border border-[var(--vd-rule-soft)] px-2 py-0.5 text-[var(--vd-ink-muted)]">n ≥ 7 · BH-FDR q</span>
-        </div>
-        <p className="text-xs text-[var(--vd-ink-muted)] mb-3">{tr ? 'Pearson r, Spearman ρ ve Student-t p-değeri. Korelasyon nedensellik değildir.' : 'Pearson r, Spearman ρ, Student-t p-value. Correlation ≠ causation.'}</p>
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{tr ? 'İçgörüler & AI Koç' : 'Insights & AI Coach'}</h1>
+        <p className="text-xs text-[var(--vd-ink-muted)] mt-0.5">{tr ? 'Yalnızca yeterli örneklemle desteklenen kişisel örüntüler öne çıkarılır.' : 'Only patterns supported by adequate sample size are highlighted.'}</p>
+      </div>
 
-        <div className="vd-table-wrap" tabIndex={0} role="region" aria-label="Correlations">
+      {/* Weekly / Monthly Performance Report Card */}
+      <section className="vd-card p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold">{tr ? 'Dönemsel Performans Raporu' : 'Performance Report Card'}</h2>
+            <p className="text-xs text-[var(--vd-ink-muted)]">
+              {periodMode === '7d' ? (tr ? 'Son 7 gün vs önceki 7 gün' : 'Last 7 days vs prior 7 days') : (tr ? 'Son 30 gün vs önceki 30 gün' : 'Last 30 days vs prior 30 days')}
+            </p>
+          </div>
+          <div className="flex gap-1.5">
+            <button type="button" onClick={() => setPeriodMode('7d')} className={periodMode === '7d' ? 'vd-btn-primary text-xs min-h-[30px] py-1 px-3' : 'vd-btn text-xs min-h-[30px] py-1 px-3'}>7 {tr ? 'Gün' : 'Days'}</button>
+            <button type="button" onClick={() => setPeriodMode('30d')} className={periodMode === '30d' ? 'vd-btn-primary text-xs min-h-[30px] py-1 px-3' : 'vd-btn text-xs min-h-[30px] py-1 px-3'}>30 {tr ? 'Gün' : 'Days'}</button>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {(periodData || []).map((m) => {
+            const good = m.delta == null || m.higherBetter == null ? null : (m.higherBetter ? m.delta > 0 : m.delta < 0);
+            return (
+              <div key={m.key} className="vd-well p-3 space-y-1">
+                <div className="text-xs text-[var(--vd-ink-muted)] truncate">{tr ? m.labelTr : m.labelEn}</div>
+                <div className="text-lg font-bold tabular-nums">{m.current != null ? `${m.current}${m.unit}` : '—'}</div>
+                {m.delta != null ? (
+                  m.delta === 0 ? (
+                    <div className="inline-flex items-center gap-1 text-xs font-medium tabular-nums text-[var(--vd-ink-muted)]">
+                      <Minus size={13} /> 0{m.unit}
+                    </div>
+                  ) : (
+                    <div className={`inline-flex items-center gap-1 text-xs font-medium tabular-nums ${good === true ? 'text-[var(--vd-green-text)]' : good === false ? 'text-[var(--vd-rose-text)]' : 'text-[var(--vd-ink-muted)]'}`}>
+                      {m.delta > 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
+                      {m.delta > 0 ? `+${m.delta}` : m.delta}{m.unit}
+                    </div>
+                  )
+                ) : (
+                  <span className="text-[11px] text-[var(--vd-ink-muted)]">—</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Journal Habit Impacts (strict FDR transparency!) */}
+      <section className="vd-card p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-semibold">{tr ? 'Alışkanlık Etkileri (Ertesi Gün Değişimi)' : 'Habit Impact Analysis'}</h2>
+          <p className="text-xs text-[var(--vd-ink-muted)]">
+            {tr ? 'Çoklu test düzeltmesini (q < 0.05) geçen etkiler vurgulanır; küçük örneklemler kesin kanıt sayılmaz.' : 'Effects surviving multiple-testing control (q < 0.05) are highlighted; small samples are tentative.'}
+          </p>
+        </div>
+        {!journalImpacts?.length ? (
+          <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Karşılaştırma için her etikette en az 3 işaretli ve 3 işaretsiz ardışık gün gerekir.' : 'Requires ≥3 tagged & ≥3 untagged consecutive days per habit.'}</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {journalImpacts.slice(0, 9).map((imp) => {
+              const strong = imp.q != null && imp.q < 0.05;
+              const suggestive = !strong && imp.p != null && imp.p < 0.05;
+              const positive = imp.higherIsBetter ? imp.delta > 0 : imp.delta < 0;
+              const valColor = !strong && !suggestive
+                ? 'text-[var(--vd-ink-2)]'
+                : positive ? 'text-[var(--vd-green-text)]' : 'text-[var(--vd-rose-text)]';
+              return (
+                <div key={imp.id} className="vd-well p-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-xs font-medium text-[var(--vd-ink-2)] leading-snug">
+                      {tr ? imp.tagTr : imp.tagEn} → {tr ? imp.outcomeTr : imp.outcomeEn}
+                    </div>
+                    {strong && <span className="vd-pill bg-[var(--vd-accent-soft)] text-[var(--vd-accent)] border border-[var(--vd-accent)]/30 text-[10px]">{tr ? 'Güvenilir' : 'Reliable'}</span>}
+                    {suggestive && <span className="vd-pill vd-warn text-[10px]">{tr ? 'Ön Sinyal' : 'Tentative'}</span>}
+                    {!strong && !suggestive && <span className="vd-pill vd-muted text-[10px]">{tr ? 'Belirsiz' : 'Unclear'}</span>}
+                  </div>
+                  <div className={`text-xl font-bold tabular-nums ${valColor}`}>
+                    {imp.delta > 0 ? `+${imp.delta}` : imp.delta} {!tr && imp.unit === 'dk' ? 'min' : imp.unit}
+                  </div>
+                  <div className="h-1.5 rounded-full bg-[var(--vd-surface)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${Math.min(100, Math.abs(imp.cohenD) * 45)}%`,
+                        backgroundColor: !strong && !suggestive ? 'var(--vd-ink-muted)' : (positive ? 'var(--vd-green)' : 'var(--vd-rose)')
+                      }}
+                    />
+                  </div>
+                  <div className="text-[11px] text-[var(--vd-ink-muted)] tabular-nums">
+                    Etki {imp.cohenD} · p={fmtP(imp.p)} · q={fmtP(imp.q)} · n={imp.nWith}/{imp.nWithout}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Statistical Correlations */}
+      <section className="vd-card p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FlaskConical size={18} className="text-[var(--vd-accent)]" />
+            <h2 className="text-base font-semibold">{tr ? 'Sinyal İlişkileri' : 'Signal Correlations'}</h2>
+          </div>
+          <span className="vd-pill vd-muted">n ≥ 7 · FDR</span>
+        </div>
+        <p className="text-xs text-[var(--vd-ink-muted)]">
+          {tr ? 'Aynı bileşenden türeyen döngüsel çiftler hariç tutulmuştur. İlişki tek başına nedensellik anlamına gelmez.' : 'Circular coupled pairs are excluded. Correlation does not prove causation.'}
+        </p>
+
+        <div className="vd-table-wrap" tabIndex={0} role="region" aria-label={tr ? 'İlişki tablosu' : 'Correlations table'}>
           <table className="vd-table">
-            <thead><tr><th>{tr ? 'Çift' : 'Pair'}</th><th className="normal-case">n</th><th className="normal-case">r</th><th className="normal-case">ρ</th><th className="normal-case">p</th><th className="normal-case">FDR q</th><th>{tr ? 'Durum' : 'Status'}</th></tr></thead>
+            <thead>
+              <tr>
+                <th scope="col">{tr ? 'Sinyal Çifti' : 'Pair'}</th>
+                <th scope="col">n</th>
+                <th scope="col">r</th>
+                <th scope="col">ρ</th>
+                <th scope="col">p</th>
+                <th scope="col">q</th>
+                <th scope="col">{tr ? 'Güven' : 'Status'}</th>
+              </tr>
+            </thead>
             <tbody>
               {(correlations || []).map((c) => {
                 const sig = c.sufficient && c.q != null && c.q < 0.05;
                 const sug = c.sufficient && !sig && c.p != null && c.p < 0.05;
                 return (
                   <tr key={c.id}>
-                    <th>{tr ? c.labelTr : c.labelEn}</th>
-                    <td data-label="n" className="font-mono tabular-nums">{c.n}</td>
-                    <td data-label="Pearson r" className="font-mono tabular-nums font-bold">
+                    <th scope="row">{tr ? c.labelTr : c.labelEn}</th>
+                    <td data-label="n" className="tabular-nums">{c.n}</td>
+                    <td data-label="r" className="tabular-nums font-semibold">
                       <div className="flex items-center gap-2">
-                        <span>{c.r != null ? c.r.toFixed(3) : '—'}</span>
+                        <span>{c.r != null ? c.r.toFixed(2) : '—'}</span>
                         {c.r != null && (
-                          <span className="h-1.5 w-14 rounded-full bg-[var(--vd-surface-alt)] overflow-hidden hidden sm:inline-block">
-                            <span className="block h-full" style={{ width: `${Math.abs(c.r) * 100}%`, backgroundColor: c.r >= 0 ? '#10b981' : '#e11d48' }} />
+                          <span className="h-1.5 w-12 rounded-full bg-[var(--vd-surface-2)] overflow-hidden hidden sm:inline-block">
+                            <span className="block h-full" style={{ width: `${Math.abs(c.r) * 100}%`, backgroundColor: c.r >= 0 ? 'var(--vd-green)' : 'var(--vd-rose)' }} />
                           </span>
                         )}
                       </div>
                     </td>
-                    <td data-label="Spearman ρ" className="font-mono tabular-nums">{c.rho != null ? c.rho.toFixed(3) : '—'}</td>
-                    <td data-label="p-değeri" className="font-mono tabular-nums">{c.p != null ? c.p.toFixed(4) : '—'}</td>
-                    <td data-label="FDR q" className="font-mono tabular-nums">{c.q != null ? c.q.toFixed(4) : '—'}</td>
-                    <td data-label={tr ? 'Durum' : 'Status'} className="font-mono text-[10px]">
-                      {!c.sufficient && <span className="text-[var(--vd-ink-muted)]">n&lt;7</span>}
-                      {sig && <span className="rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 font-semibold">FDR &lt; 0.05</span>}
-                      {sug && <span className="rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 px-1.5 py-0.5">{tr ? 'Ön Sinyal' : 'Suggestive'}</span>}
-                      {c.sufficient && !sig && !sug && <span className="text-[var(--vd-ink-muted)]">{tr ? 'Anlamsız' : 'Null'}</span>}
+                    <td data-label="ρ" className="tabular-nums">{c.rho != null ? c.rho.toFixed(2) : '—'}</td>
+                    <td data-label="p" className="tabular-nums">{fmtP(c.p)}</td>
+                    <td data-label="q" className="tabular-nums">{fmtP(c.q)}</td>
+                    <td data-label={tr ? 'Güven' : 'Status'}>
+                      {!c.sufficient && <span className="vd-pill vd-muted">n &lt; 7</span>}
+                      {sig && <span className="vd-pill bg-[var(--vd-accent-soft)] text-[var(--vd-accent)] border border-[var(--vd-accent)]/30">{tr ? 'Anlamlı' : 'Significant'}</span>}
+                      {sug && <span className="vd-pill vd-warn">{tr ? 'Ön Sinyal' : 'Suggestive'}</span>}
+                      {c.sufficient && !sig && !sug && <span className="vd-pill vd-muted">{tr ? 'Zayıf' : 'Null'}</span>}
                     </td>
                   </tr>
                 );
@@ -91,87 +220,103 @@ export function InsightsView({ lang, correlations, journalImpacts, telemetryCont
         </div>
       </section>
 
-      {/* Journal Behavior Impacts */}
-      <section className="vd-card p-5">
-        <h3 className="font-display text-lg font-semibold mb-2">{tr ? 'Günlük Etiket Etkileri (Welch t / Cohen d)' : 'Journal Impacts (Welch t / Cohen d)'}</h3>
-        {!journalImpacts?.length ? (
-          <p className="font-mono text-xs text-[var(--vd-ink-muted)]">{tr ? 'Her grupta en az 3 etiketli & 3 etiketsiz gün gerekir.' : 'Needs ≥3 tagged & ≥3 untagged days per group.'}</p>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {journalImpacts.slice(0, 9).map((imp) => {
-              const positive = imp.higherIsBetter ? imp.delta > 0 : imp.delta < 0;
-              return (
-                <div key={imp.id} className="rounded-lg border border-[var(--vd-rule-soft)] p-3 bg-[var(--vd-surface-alt)]">
-                  <div className="font-mono text-[10px] uppercase text-[var(--vd-ink-muted)]">{tr ? imp.tagTr : imp.tagEn} → {tr ? imp.outcomeTr : imp.outcomeEn}</div>
-                  <div className={`mt-1 font-mono text-xl font-bold tabular-nums ${positive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                    {imp.delta > 0 ? `+${imp.delta}` : imp.delta} {!tr && imp.unit === 'dk' ? 'min' : imp.unit}
-                  </div>
-                  <div className="mt-1 h-1.5 rounded-full bg-[var(--vd-surface)] overflow-hidden">
-                    <div className="h-full" style={{ width: `${Math.min(100, Math.abs(imp.cohenD) * 50)}%`, backgroundColor: positive ? '#10b981' : '#e11d48' }} />
-                  </div>
-                  <div className="mt-1 font-mono text-[10px] text-[var(--vd-ink-muted)]">d={imp.cohenD} · p={imp.p ?? '—'} · n={imp.nWith}/{imp.nWithout}</div>
-                </div>
-              );
-            })}
+      {/* Meal Timing & Sleep Window */}
+      <section className="vd-card p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Utensils size={17} className="text-[var(--vd-amber-text)]" />
+            <div>
+              <h2 className="text-base font-semibold">{tr ? 'Öğün Zamanlaması' : 'Meal Timing'}</h2>
+              <p className="text-xs text-[var(--vd-ink-muted)] tabular-nums">
+                {selectedDay?.lastMealHoursBeforeBed != null
+                  ? (tr ? `Son öğün → Uyku arası: ${selectedDay.lastMealHoursBeforeBed} saat` : `Last meal → Bed gap: ${selectedDay.lastMealHoursBeforeBed} h`)
+                  : (tr ? 'Gece nabzı ve uyku ile ilişkilendirmek için son öğün saatini kaydet.' : 'Log dinner times to track post-meal sleep gaps.')}
+              </p>
+            </div>
           </div>
+          <button type="button" onClick={onOpenManual} className="vd-btn text-xs">+ {tr ? 'Öğün Ekle' : 'Log Meal'}</button>
+        </div>
+        {recentMeals.length ? (
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {recentMeals.map((m) => (
+              <div key={m.id || `${m.date}-${m.time}`} className="vd-well px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-semibold truncate">{m.label}</div>
+                  <div className="text-[var(--vd-ink-muted)] tabular-nums">{m.date} · {m.time} · {mealTagLabel(m.tag)}</div>
+                </div>
+                {m.source === 'manual-entry' && (
+                  <button type="button" onClick={() => onDeleteMeal(m.id)} className="text-[var(--vd-rose-text)] p-1 rounded hover:bg-[var(--vd-rose-soft)]" aria-label={tr ? 'Sil' : 'Delete'}>
+                    <Trash2 size={13} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Henüz öğün kaydı yok.' : 'No meals logged yet.'}</p>
         )}
       </section>
 
-      {/* High-Contrast Scientific AI Coach (tone="dark" fixed!) */}
-      <section className="hw-deck p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#2a2825]">
-          <div className="flex items-center gap-2"><Sparkles size={17} className="text-[#ff5722]" /><h3 className="font-display text-lg font-semibold text-[#f4f1ea]">{tr ? 'Kanıta Dayalı AI Fizyoloji Koçu' : 'Evidence-Based AI Coach'}</h3></div>
-          <span className="font-mono text-[10px] rounded bg-[#1d1c1a] border border-[#35322e] px-2 py-0.5 text-[#cbc6bc]">
-            {settings.aiProvider === 'local' ? (tr ? 'Yerel Kanıt Motoru' : 'Local Engine') : `${settings.aiProvider} · ${settings.aiModel}`}
+      {/* AI Physiology Coach */}
+      <section className="vd-card-hero p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles size={18} className="text-[var(--vd-accent)]" />
+            <h2 className="text-base font-semibold">{tr ? 'Kişisel Fizyoloji Koçu' : 'AI Physiology Coach'}</h2>
+          </div>
+          <span className="vd-pill vd-muted">
+            {settings.aiProvider === 'local' ? (tr ? 'Yerel Özet Motoru' : 'Local Engine') : (settings.aiProvider === 'gemini' ? `Gemini · ${settings.geminiModel || 'gemini-4-hydrogen'}` : `${settings.aiProvider} · ${settings.aiModel}`)}
           </span>
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-2">
-          {presets.map((p, i) => <button key={i} type="button" onClick={() => handleAsk(p)} className="hw-key px-2.5 py-1.5 text-xs">{p}</button>)}
+        <div className="flex flex-wrap gap-2">
+          {presets.map((p, i) => (
+            <button key={i} type="button" onClick={() => handleAsk(p)} className="vd-btn text-xs text-left">
+              {p}
+            </button>
+          ))}
         </div>
 
-        <div className="mt-4 hw-well p-4 max-h-96 overflow-y-auto space-y-3">
+        <div className="vd-well p-4 max-h-96 overflow-y-auto space-y-3">
           {!chat.length && (
-            <p className="font-mono text-xs text-[#9b958a]">{tr ? 'Sorunu yaz veya hazır sorulardan birini seç. AI yalnızca gerçek JSON verini görür.' : 'Ask a question below. AI sees only your real JSON telemetry.'}</p>
+            <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Bir soru yaz veya hazır seçeneklerden birine tıkla. Koç yalnızca ölçülen verilerini yorumlar.' : 'Type a question or pick a preset above. Coach uses only your measured data.'}</p>
           )}
           {chat.map((msg, i) => (
-            <div key={i} className={`rounded-lg p-3 text-sm ${msg.role === 'user' ? 'bg-[#252320] text-[#f4f1ea] ml-6' : 'bg-[#141412] border border-[#2d2a26] mr-3'}`}>
-              <div className="font-mono text-[10px] uppercase tracking-wider text-[#ff5722] mb-1">
-                {msg.role === 'user' ? (tr ? 'SEN' : 'YOU') : `VITALDECK AI · ${msg.provider || ''}`}
+            <div key={i} className={`rounded-xl p-3.5 text-sm border ${msg.role === 'user' ? 'bg-[var(--vd-accent-soft)] border-[var(--vd-accent)]/30 ml-6' : 'bg-[var(--vd-surface)] border-[var(--vd-border)] mr-2'}`}>
+              <div className="text-[11px] font-semibold text-[var(--vd-accent)] mb-1">
+                {msg.role === 'user' ? (tr ? 'Sen' : 'You') : (tr ? 'VitalDeck Koç' : 'VitalDeck Coach')}
               </div>
-              <SafeMarkdown text={msg.text} tone="dark" />
+              <SafeMarkdown text={msg.text} />
             </div>
           ))}
-          {busy && <div className="font-mono text-xs text-[#ff5722]">{tr ? 'Analiz hesaplanıyor...' : 'Analyzing...'}</div>}
+          {busy && <div className="text-xs font-medium text-[var(--vd-accent)]">{tr ? 'Yanıt hazırlanıyor...' : 'Analyzing...'}</div>}
         </div>
 
-        {err && <div className="mt-2 flex items-center gap-2 text-xs text-rose-400 font-mono"><AlertCircle size={14} /> {err}</div>}
+        {err && (
+          <div role="alert" className="rounded-xl border border-rose-500/35 bg-[var(--vd-rose-soft)] p-3 flex items-center gap-2 text-xs text-[var(--vd-rose-text)]">
+            <AlertCircle size={15} className="shrink-0" /> {err}
+          </div>
+        )}
 
-        <form onSubmit={(e) => { e.preventDefault(); handleAsk(); }} className="mt-3 flex gap-2">
-          <input type="text" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={tr ? 'Örn: Dünkü efor bugünkü nabzımı nasıl etkiledi?' : 'Ask about your trends...'} className="flex-1 rounded border border-[#35322e] bg-[#0b0b0a] px-3 py-2 text-sm text-[#f4f1ea] placeholder:text-[#7a756c]" />
+        <form onSubmit={(e) => { e.preventDefault(); handleAsk(); }} className="flex gap-2">
+          <input
+            type="text"
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            placeholder={tr ? 'Örn: Dünkü antrenman bugünkü nabzımı nasıl etkiledi?' : 'Ask about your recovery, sleep or workouts...'}
+            aria-label={tr ? 'Koça soru sor' : 'Ask coach'}
+            className="vd-input flex-1"
+          />
           {busy ? (
-            <button type="button" onClick={() => abortRef.current?.abort()} className="keycap-btn px-3 py-2 text-xs font-semibold text-rose-400 border-rose-500/40" aria-label={tr ? 'Durdur' : 'Stop'}><Square size={14} /></button>
+            <button type="button" onClick={() => abortRef.current?.abort()} className="vd-btn text-[var(--vd-rose-text)]" aria-label={tr ? 'Durdur' : 'Stop'}>
+              <Square size={15} />
+            </button>
           ) : (
-            <button type="submit" disabled={busy} className="keycap-orange px-4 py-2 text-sm font-semibold"><Send size={15} /></button>
+            <button type="submit" disabled={busy || !question.trim()} className="vd-btn-primary px-4" aria-label={tr ? 'Gönder' : 'Send'}>
+              <Send size={15} />
+            </button>
           )}
         </form>
-      </section>
-
-      <section className="vd-card p-5">
-        <button type="button" onClick={() => setShowRefs((v) => !v)} className="flex w-full items-center justify-between text-left">
-          <h3 className="font-display text-lg font-semibold">{tr ? `Akademik Kaynakça (${CITATION_LIST.length} Doğrulanmış Makale)` : `Academic Bibliography (${CITATION_LIST.length} Papers)`}</h3>
-          <span className="font-mono text-sm text-[var(--vd-accent)]">{showRefs ? '−' : '+'}</span>
-        </button>
-        {showRefs && (
-          <ol className="mt-4 space-y-3 border-t border-[var(--vd-rule-faint)] pt-4 text-xs leading-relaxed">
-            {CITATION_LIST.map((c) => (
-              <li key={c.id} className="border-b border-[var(--vd-rule-faint)] pb-2.5">
-                <p className="font-semibold">{c.authors} ({c.year}). <em>{c.title}</em>. {c.journal}. {c.url && <a href={c.url} target="_blank" rel="noreferrer" className="font-mono text-[var(--vd-accent)] underline">{c.doi ? `doi:${c.doi}` : 'PubMed'}</a>}</p>
-                <p className="mt-0.5 text-[var(--vd-ink-muted)]">{tr ? c.noteTr : c.noteEn}</p>
-              </li>
-            ))}
-          </ol>
-        )}
       </section>
     </div>
   );

@@ -1,19 +1,20 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
-  Activity, Moon, HeartPulse, Flame, FlaskConical, Cable, Sun, MoonStar,
-  AlertTriangle, Languages, Minus, Square, X, Plus, ChevronLeft, ChevronRight, RefreshCw
+  Activity, Moon, HeartPulse, Flame, BarChart3, Cable, Sun, MoonStar,
+  AlertTriangle, Languages, Minus, Square, X, Plus, ChevronLeft, ChevronRight, RefreshCw, CheckCircle2
 } from 'lucide-react';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { App as CapApp } from '@capacitor/app';
 import {
-  DEFAULT_PROFILE, DEFAULT_SETTINGS, createEmptyDataset, mergeDatasets
+  DEFAULT_PROFILE, DEFAULT_SETTINGS, createEmptyDataset, mergeDatasets,
+  normalizeTheme, hasAnyRecords
 } from './lib/schema.js';
 import { idbLoadDataset, idbSaveDataset, idbClearDataset } from './lib/idb.js';
 import {
   buildDailySeries, computeHrMax, computeSleepRegularityIndex, computeSocialJetlag,
   computeSleepDebt14d, computeSleepPlanner, computeOptimalStrainTarget, computeChronotype,
   computeActiveZoneMinutes, computePeriodComparison, computeStreaksAndRecords,
-  computeResilienceQuadrant, computeIntradayArousal, mean
+  computeResilienceQuadrant, computeIntradayArousal, computeCycleSummary, mean
 } from './lib/science.js';
 import { computeCorrelationInsights, computeJournalImpacts } from './lib/insights.js';
 import { buildTelemetryContext, generateLocalScientificBriefing } from './lib/aiCoach.js';
@@ -36,8 +37,20 @@ const STORAGE_KEY_PROFILE = 'vitaldeck:profile:v1';
 function loadJson(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    const merged = { ...fallback, ...parsed };
+    if (key === STORAGE_KEY_SETTINGS) merged.theme = normalizeTheme(merged.theme);
+    return merged;
   } catch { return fallback; }
+}
+
+function fmtShortDayLabel(dateStr, lang) {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  const wkTr = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+  const wkEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  return { wk: (lang === 'tr' ? wkTr : wkEn)[dt.getDay()], day: String(d) };
 }
 
 export default function App() {
@@ -50,51 +63,67 @@ export default function App() {
   const [selectedDate, setSelectedDate] = useState(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [toast, setToast] = useState(null); // { type: 'ok'|'err', msg: string }
   const [aiChat, setAiChat] = useState([]);
+  const clearedExplicitlyRef = useRef(false);
 
   const desktop = isElectronDesktop();
   const android = isAndroidNative();
   const t = STRINGS[settings.lang] || STRINGS.tr;
 
-  // Load dataset asynchronously from IndexedDB (eliminates 5 MB localStorage quota bug!)
-  useEffect(() => {
-    idbLoadDataset().then((saved) => {
-      if (saved) setRealDataset(saved);
-    }).finally(() => setDataReady(true));
+  const showToast = useCallback((type, msg) => {
+    setToast({ type, msg });
+    setTimeout(() => setToast((cur) => (cur?.msg === msg ? null : cur)), 4200);
   }, []);
 
-  // Save realDataset to IndexedDB + Electron disk ONLY when it actually has records
-  // (avoids overwriting desktop dataset.json before loadDataset() resolves!)
+  // Load IDB + Electron desktop disk once without race conditions
+  useEffect(() => {
+    let active = true;
+    const loadAll = async () => {
+      try {
+        const [idbVal, diskVal] = await Promise.all([
+          idbLoadDataset().catch(() => null),
+          desktop && window.vitalDeckDesktop.loadDataset ? window.vitalDeckDesktop.loadDataset().catch(() => null) : Promise.resolve(null)
+        ]);
+        if (!active) return;
+        let combined = createEmptyDataset();
+        if (hasAnyRecords(idbVal)) combined = mergeDatasets(combined, idbVal);
+        if (hasAnyRecords(diskVal)) combined = mergeDatasets(combined, diskVal);
+        if (hasAnyRecords(combined)) setRealDataset(combined);
+      } finally {
+        if (active) setDataReady(true);
+      }
+    };
+    loadAll();
+    return () => { active = false; };
+  }, [desktop]);
+
+  // Persist changes to IndexedDB + Electron disk (including explicit clears!)
   useEffect(() => {
     if (!dataReady) return;
-    const nonEmpty = Boolean(
-      realDataset.dailyMetrics?.length || realDataset.sleepSessions?.length ||
-      realDataset.workouts?.length || realDataset.hrvSamples?.length ||
-      realDataset.heartRateSamples?.length || realDataset.journal?.length
-    );
-    if (!nonEmpty) return;
+    if (!hasAnyRecords(realDataset) && !clearedExplicitlyRef.current) return;
+    clearedExplicitlyRef.current = false;
     idbSaveDataset(realDataset).catch(() => {});
     if (desktop && window.vitalDeckDesktop.saveDataset) {
       window.vitalDeckDesktop.saveDataset(realDataset).catch(() => {});
     }
   }, [realDataset, dataReady, desktop]);
 
-  // Apply theme, status bar & Electron window bg pref
+  // Apply theme, status bar & window preferences
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', settings.theme);
+    const theme = normalizeTheme(settings.theme);
+    document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.lang = settings.lang;
-    const bg = settings.theme === 'carbon' ? '#0c0c0b' : '#f2eee4';
+    const bg = theme === 'light' ? '#f3f5f8' : '#0b0f14';
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
     if (android) {
       StatusBar.setBackgroundColor({ color: bg }).catch(() => {});
-      StatusBar.setStyle({ style: settings.theme === 'carbon' ? Style.Dark : Style.Light }).catch(() => {});
+      StatusBar.setStyle({ style: theme === 'light' ? Style.Light : Style.Dark }).catch(() => {});
     }
     if (desktop && window.vitalDeckDesktop.setThemePref) {
-      window.vitalDeckDesktop.setThemePref(settings.theme).catch(() => {});
+      window.vitalDeckDesktop.setThemePref(theme).catch(() => {});
     }
-    const toSave = isHardwareVault()
-      ? { ...settings, aiApiKey: '' }
-      : settings;
+    const toSave = isHardwareVault() ? { ...settings, theme, aiApiKey: '' } : { ...settings, theme };
     if (isHardwareVault() && settings.aiApiKey) {
       readVaultSecret('vd_ai_api_key', settings.aiApiKey);
     }
@@ -105,27 +134,22 @@ export default function App() {
     try { localStorage.setItem(STORAGE_KEY_PROFILE, JSON.stringify(profile)); } catch {}
   }, [profile]);
 
-  // Lazy-build mutable demo dataset so Journal/Manual edits work inside Demo Mode too!
   useEffect(() => {
     if (settings.demoMode && !demoDataset) setDemoDataset(buildAcademicDemoDataset());
   }, [settings.demoMode, demoDataset]);
 
-  // Desktop Electron sync receiver
+  // Desktop Electron incoming sync listener
   useEffect(() => {
-    if (!desktop || !window.vitalDeckDesktop.onSyncReceived) return;
-    window.vitalDeckDesktop.loadDataset?.().then((saved) => {
-      if (saved && (saved.dailyMetrics?.length || saved.sleepSessions?.length)) {
-        setRealDataset((prev) => mergeDatasets(prev, saved));
-      }
-    }).catch(() => {});
+    if (!desktop || !window.vitalDeckDesktop.onSyncReceived) return undefined;
     const unsub = window.vitalDeckDesktop.onSyncReceived((incoming) => {
       if (incoming) {
         setRealDataset((prev) => mergeDatasets(prev, incoming));
         setSettings((s) => ({ ...s, demoMode: false }));
+        showToast('ok', settings.lang === 'tr' ? 'Telefondan yeni veri alındı.' : 'Received new data from phone.');
       }
     });
     return () => { if (typeof unsub === 'function') unsub(); };
-  }, [desktop]);
+  }, [desktop, settings.lang, showToast]);
 
   const handleQuickSync = useCallback(async () => {
     if (!android || syncing) return;
@@ -134,11 +158,14 @@ export default function App() {
       const inc = await syncFromHealthConnect(settings.syncDays || 90);
       setRealDataset((prev) => mergeDatasets(prev, inc));
       setSettings((s) => ({ ...s, demoMode: false }));
-    } catch {}
-    finally { setSyncing(false); }
-  }, [android, syncing, settings.syncDays]);
+      showToast('ok', `${inc.sleepSessions?.length || 0} ${settings.lang === 'tr' ? 'uyku' : 'sleep'} · ${inc.dailyMetrics?.length || 0} ${settings.lang === 'tr' ? 'gün eşitlendi.' : 'days synced.'}`);
+    } catch (e) {
+      showToast('err', e?.message || (settings.lang === 'tr' ? 'Eşitleme başarısız oldu.' : 'Sync failed.'));
+    } finally {
+      setSyncing(false);
+    }
+  }, [android, syncing, settings.syncDays, settings.lang, showToast]);
 
-  // Auto-sync Health Connect when returning to app on Android
   useEffect(() => {
     if (!android || !settings.autoSyncOnResume) return undefined;
     const subPromise = CapApp.addListener('appStateChange', ({ isActive }) => {
@@ -153,7 +180,6 @@ export default function App() {
   const dailySeries = useMemo(() => buildDailySeries(activeDataset, profile), [activeDataset, profile]);
   const hasData = dailySeries.length > 0;
 
-  // Keep selectedDate valid whenever dataset changes
   const selectedIdx = useMemo(() => {
     if (!hasData) return -1;
     if (selectedDate) {
@@ -168,19 +194,29 @@ export default function App() {
   const recent14 = useMemo(() => (selectedIdx >= 0 ? dailySeries.slice(Math.max(0, selectedIdx - 13), selectedIdx + 1) : []), [dailySeries, selectedIdx]);
   const recent30 = useMemo(() => (selectedIdx >= 0 ? dailySeries.slice(Math.max(0, selectedIdx - 29), selectedIdx + 1) : []), [dailySeries, selectedIdx]);
 
+  // 7-day ribbon windowed around selectedIdx so active day NEVER vanishes!
+  const ribbonDays = useMemo(() => {
+    if (!dailySeries.length) return [];
+    const end = Math.min(dailySeries.length, Math.max(7, selectedIdx + 4));
+    const start = Math.max(0, end - 7);
+    return dailySeries.slice(start, end);
+  }, [dailySeries, selectedIdx]);
+
   const analyzedSleeps = useMemo(() => dailySeries.map((d) => d.sleep).filter(Boolean), [dailySeries]);
   const sri = useMemo(() => computeSleepRegularityIndex(activeDataset.sleepSessions || []), [activeDataset.sleepSessions]);
   const jetlag = useMemo(() => computeSocialJetlag(analyzedSleeps), [analyzedSleeps]);
-  const sleepDebt = useMemo(() => computeSleepDebt14d(selectedIdx >= 0 ? dailySeries.slice(0, selectedIdx + 1) : [], profile.targetSleepHours), [dailySeries, selectedIdx, profile.targetSleepHours]);
+  const sleepDebt = useMemo(() => computeSleepDebt14d(dailySeries, profile.targetSleepHours, selectedDay?.date), [dailySeries, profile.targetSleepHours, selectedDay?.date]);
   const hrMaxInfo = useMemo(() => computeHrMax(profile.age, profile.measuredHrMax), [profile.age, profile.measuredHrMax]);
   const sleepPlanner = useMemo(() => computeSleepPlanner({ day: selectedDay, sleepDebt, targetSleepHours: profile.targetSleepHours, targetWakeTime: profile.targetWakeTime }), [selectedDay, sleepDebt, profile.targetSleepHours, profile.targetWakeTime]);
   const strainTarget = useMemo(() => computeOptimalStrainTarget(selectedDay?.recoveryZone, profile.restMode), [selectedDay?.recoveryZone, profile.restMode]);
   const chronotype = useMemo(() => computeChronotype(jetlag), [jetlag]);
   const azm = useMemo(() => computeActiveZoneMinutes(dailySeries, selectedDay?.date, profile.azmWeeklyGoal || 150), [dailySeries, selectedDay?.date, profile.azmWeeklyGoal]);
   const period7 = useMemo(() => computePeriodComparison(dailySeries, 7, selectedIdx >= 0 ? selectedIdx : null), [dailySeries, selectedIdx]);
+  const period30 = useMemo(() => computePeriodComparison(dailySeries, 30, selectedIdx >= 0 ? selectedIdx : null), [dailySeries, selectedIdx]);
   const streaksRecords = useMemo(() => computeStreaksAndRecords(dailySeries, profile), [dailySeries, profile]);
   const resilience = useMemo(() => computeResilienceQuadrant(selectedDay), [selectedDay]);
   const arousal = useMemo(() => computeIntradayArousal(activeDataset.heartRateSamples || [], selectedDay?.date, selectedDay?.restingHr || 60), [activeDataset.heartRateSamples, selectedDay?.date, selectedDay?.restingHr]);
+  const cycleSummary = useMemo(() => profile.cycleTrackingEnabled ? computeCycleSummary(dailySeries, profile.cycleLengthDays || 28) : null, [profile.cycleTrackingEnabled, profile.cycleLengthDays, dailySeries]);
 
   const correlations = useMemo(() => computeCorrelationInsights(dailySeries), [dailySeries]);
   const journalImpacts = useMemo(() => computeJournalImpacts(dailySeries), [dailySeries]);
@@ -204,12 +240,38 @@ export default function App() {
     setSettings((s) => ({ ...s, demoMode: false }));
   }, []);
 
-  const handleManualSave = useCallback((incoming) => {
-    setActiveDataset((prev) => mergeDatasets(prev, incoming));
+  const handleQuickWater = useCallback((date, deltaMl) => {
+    setActiveDataset((prev) => {
+      const rows = [...(prev.dailyMetrics || [])];
+      const idx = rows.findIndex((r) => r.date === date);
+      if (idx === -1) rows.push({ date, hydrationMl: Math.max(0, deltaMl), origins: ['manual-entry'] });
+      else {
+        const nextVal = Math.max(0, (rows[idx].hydrationMl || 0) + deltaMl);
+        const origins = Array.from(new Set([...(rows[idx].origins || []), 'manual-entry']));
+        rows[idx] = { ...rows[idx], hydrationMl: nextVal, origins };
+      }
+      return { ...prev, dailyMetrics: rows };
+    });
   }, [setActiveDataset]);
 
+  const handleManualSave = useCallback((incoming) => {
+    if (incoming.__hydrationDelta != null && incoming.__date) {
+      handleQuickWater(incoming.__date, incoming.__hydrationDelta);
+      showToast('ok', settings.lang === 'tr' ? 'Su kaydı eklendi.' : 'Water logged.');
+      return;
+    }
+    setActiveDataset((prev) => mergeDatasets(prev, incoming));
+    showToast('ok', settings.lang === 'tr' ? 'Kayıt eklendi.' : 'Entry saved.');
+  }, [setActiveDataset, handleQuickWater, settings.lang, showToast]);
+
   const handleDeleteWorkout = useCallback((startTime) => {
+    clearedExplicitlyRef.current = true;
     setActiveDataset((prev) => ({ ...prev, workouts: (prev.workouts || []).filter((w) => w.startTime !== startTime) }));
+  }, [setActiveDataset]);
+
+  const handleDeleteMeal = useCallback((mealId) => {
+    clearedExplicitlyRef.current = true;
+    setActiveDataset((prev) => ({ ...prev, meals: (prev.meals || []).filter((m) => m.id !== mealId) }));
   }, [setActiveDataset]);
 
   const handleToggleJournalTag = useCallback((date, tagId) => {
@@ -236,18 +298,19 @@ export default function App() {
     });
   }, [setActiveDataset]);
 
-  const handleQuickWater = useCallback((date, deltaMl) => {
+  const handleToggleCycleStart = useCallback((date) => {
     setActiveDataset((prev) => {
-      const rows = [...(prev.dailyMetrics || [])];
-      const idx = rows.findIndex((r) => r.date === date);
-      if (idx === -1) rows.push({ date, hydrationMl: Math.max(0, deltaMl), origins: ['manual-entry'] });
-      else rows[idx] = { ...rows[idx], hydrationMl: Math.max(0, (rows[idx].hydrationMl || 0) + deltaMl) };
-      return { ...prev, dailyMetrics: rows };
+      const list = [...(prev.journal || [])];
+      const idx = list.findIndex((j) => j.date === date);
+      if (idx === -1) list.push({ date, tags: [], cycleStart: true });
+      else list[idx] = { ...list[idx], cycleStart: !list[idx].cycleStart };
+      return { ...prev, journal: list };
     });
   }, [setActiveDataset]);
 
   const handleClearData = useCallback(() => {
     if (!window.confirm(settings.lang === 'tr' ? 'Tüm yerel VitalDeck verilerini silmek istiyor musun?' : 'Clear all local VitalDeck data?')) return;
+    clearedExplicitlyRef.current = true;
     const empty = createEmptyDataset();
     idbClearDataset().catch(() => {});
     if (desktop && window.vitalDeckDesktop.saveDataset) {
@@ -255,66 +318,78 @@ export default function App() {
     }
     setRealDataset(empty);
     setSelectedDate(null);
-  }, [settings.lang, desktop]);
+    showToast('ok', settings.lang === 'tr' ? 'Yerel veriler temizlendi.' : 'Local data cleared.');
+  }, [settings.lang, desktop, showToast]);
 
   const navItems = [
     { id: 'today', label: t.tabs.today, icon: Activity },
     { id: 'sleep', label: t.tabs.sleep, icon: Moon },
     { id: 'recovery', label: t.tabs.recovery, icon: HeartPulse },
     { id: 'strain', label: t.tabs.strain, icon: Flame },
-    { id: 'insights', label: t.tabs.insights, icon: FlaskConical },
+    { id: 'insights', label: t.tabs.insights, icon: BarChart3 },
     { id: 'connect', label: t.tabs.connect, icon: Cable }
   ];
 
-  const zoneDot = (z) => z === 'green' ? 'bg-emerald-500' : z === 'yellow' ? 'bg-amber-500' : z === 'red' ? 'bg-rose-500' : 'bg-stone-400';
+  const zoneDot = (z) => z === 'green' ? 'bg-emerald-500' : z === 'yellow' ? 'bg-amber-500' : z === 'red' ? 'bg-rose-500' : 'bg-slate-500';
+  const currentTheme = normalizeTheme(settings.theme);
 
   return (
-    <div className="vd-canvas min-h-dvh flex flex-col">
-      {/* SOLID Opaque Header (fixes Android scrolled-content orange bleed!) */}
-      <header className={`sticky top-0 z-30 border-b border-[var(--vd-rule-soft)] bg-[var(--vd-bg)] ${desktop ? 'drag-region' : ''}`}>
-        <div className="mx-auto max-w-6xl px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+    <div className="vd-app min-h-dvh flex flex-col">
+      <a href="#main-content" className="visually-hidden">İçeriğe atla</a>
+
+      {/* Clean Solid Header */}
+      <header className={`sticky top-0 z-30 border-b border-[var(--vd-border)] bg-[var(--vd-bg)] ${desktop ? 'drag-region' : ''}`}>
+        <div className="mx-auto max-w-6xl px-3 sm:px-5 h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <img src="./icon.svg" alt="VitalDeck" className="h-8 w-8 rounded-lg shrink-0" />
+            <img src="./icon.svg" alt="" className="h-9 w-9 rounded-xl shrink-0" />
             <div className="min-w-0">
-              <div className="font-display text-lg font-semibold leading-none tracking-tight">VitalDeck</div>
-              <div className="font-mono text-[9px] uppercase tracking-[0.1em] text-[var(--vd-ink-muted)] mt-0.5 whitespace-nowrap">
-                {t.brandSub}
-              </div>
+              <div className="text-base font-bold leading-none tracking-tight">VitalDeck</div>
+              <div className="text-[11px] text-[var(--vd-ink-muted)] mt-0.5 truncate">{t.brandSub}</div>
             </div>
           </div>
 
-          <nav className="hidden md:flex items-center gap-1 no-drag" aria-label="Main navigation">
+          <nav className="hidden md:flex items-center gap-1 no-drag" aria-label={settings.lang === 'tr' ? 'Ana menü' : 'Primary'}>
             {navItems.map((it) => {
               const Icon = it.icon;
               const active = tab === it.id;
               return (
-                <button key={it.id} type="button" onClick={() => setTab(it.id)} className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 ${active ? 'bg-[var(--vd-accent)] text-[#faf7f0] font-semibold' : 'text-[var(--vd-ink-secondary)] hover:bg-[var(--vd-surface-alt)]'}`}>
-                  <Icon size={14} /> {it.label}
+                <button
+                  key={it.id}
+                  type="button"
+                  onClick={() => setTab(it.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`px-3 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                    active
+                      ? 'bg-[var(--vd-accent-soft)] text-[var(--vd-accent)] font-semibold'
+                      : 'text-[var(--vd-ink-2)] hover:bg-[var(--vd-surface-2)]'
+                  }`}
+                >
+                  <Icon size={15} /> {it.label}
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-1 no-drag shrink-0">
+          <div className="flex items-center gap-1.5 no-drag shrink-0">
             {android && (
-              <button type="button" onClick={handleQuickSync} disabled={syncing} className="keycap-btn p-1.5" aria-label="Sync Health Connect">
-                <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
+              <button type="button" onClick={handleQuickSync} disabled={syncing} className="vd-btn-icon" aria-label={settings.lang === 'tr' ? 'Eşitle' : 'Sync'}>
+                <RefreshCw size={15} className={syncing ? 'animate-spin' : ''} />
               </button>
             )}
-            <button type="button" onClick={() => setManualOpen(true)} className="keycap-orange p-1.5" aria-label="Add Entry">
-              <Plus size={15} />
+            <button type="button" onClick={() => setManualOpen(true)} className="vd-btn-icon" aria-label={settings.lang === 'tr' ? 'Kayıt Ekle' : 'Add Entry'}>
+              <Plus size={16} />
             </button>
-            <button type="button" onClick={() => setSettings((s) => ({ ...s, lang: s.lang === 'tr' ? 'en' : 'tr' }))} className="keycap-btn px-2 py-1 text-[11px] font-mono font-semibold" title="TR / EN">
-              <Languages size={12} /> {settings.lang.toUpperCase()}
+            <button type="button" onClick={() => setSettings((s) => ({ ...s, lang: s.lang === 'tr' ? 'en' : 'tr' }))} className="vd-btn min-h-[36px] px-2.5 text-xs font-semibold" title="TR / EN">
+              <Languages size={14} /> {settings.lang.toUpperCase()}
             </button>
-            <button type="button" onClick={() => setSettings((s) => ({ ...s, theme: s.theme === 'broadsheet' ? 'carbon' : 'broadsheet' }))} className="keycap-btn p-1.5" aria-label="Toggle theme">
-              {settings.theme === 'broadsheet' ? <MoonStar size={14} /> : <Sun size={14} />}
+            <button type="button" onClick={() => setSettings((s) => ({ ...s, theme: normalizeTheme(s.theme) === 'dark' ? 'light' : 'dark' }))} className="vd-btn-icon" aria-label={settings.lang === 'tr' ? 'Tema değiştir' : 'Toggle theme'}>
+              {currentTheme === 'dark' ? <Sun size={16} /> : <MoonStar size={16} />}
             </button>
             {desktop && (
-              <div className="ml-1 flex items-center border-l border-[var(--vd-rule-soft)] pl-1 gap-0.5">
-                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('min')} className="p-1.5 hover:bg-[var(--vd-surface-alt)] rounded" aria-label="Min"><Minus size={13} /></button>
-                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('max')} className="p-1.5 hover:bg-[var(--vd-surface-alt)] rounded" aria-label="Max"><Square size={11} /></button>
-                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('close')} className="p-1.5 hover:bg-rose-500 hover:text-white rounded" aria-label="Close"><X size={13} /></button>
+              <div className="ml-1 flex items-center border-l border-[var(--vd-border)] pl-1.5 gap-0.5">
+                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('min')} className="p-2 hover:bg-[var(--vd-surface-2)] rounded-lg" aria-label="Minimize"><Minus size={14} /></button>
+                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('max')} className="p-2 hover:bg-[var(--vd-surface-2)] rounded-lg" aria-label="Maximize"><Square size={12} /></button>
+                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('close')} className="p-2 hover:bg-rose-500 hover:text-white rounded-lg" aria-label="Close"><X size={14} /></button>
               </div>
             )}
           </div>
@@ -322,54 +397,75 @@ export default function App() {
       </header>
 
       {settings.demoMode && (
-        <div className="border-b border-amber-500/40 bg-amber-500/15 px-3 py-1.5">
-          <div className="mx-auto max-w-6xl flex items-center justify-between gap-2 text-[11px] font-mono">
-            <span className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-semibold"><AlertTriangle size={13} className="shrink-0" /> {t.demoBanner}</span>
-            <button type="button" onClick={() => setSettings((s) => ({ ...s, demoMode: false }))} className="rounded bg-amber-600 text-white px-2 py-0.5 text-[10px] font-bold shrink-0">{t.demoDisable}</button>
+        <div className="border-b border-amber-500/30 bg-[var(--vd-amber-soft)] px-3 py-2">
+          <div className="mx-auto max-w-6xl flex items-center justify-between gap-2 text-xs">
+            <span className="flex items-center gap-2 text-[var(--vd-amber-text)] font-medium"><AlertTriangle size={14} className="shrink-0" /> {t.demoBanner}</span>
+            <button type="button" onClick={() => setSettings((s) => ({ ...s, demoMode: false }))} className="vd-btn min-h-[26px] py-0.5 px-2.5 text-xs">{t.demoDisable}</button>
           </div>
         </div>
       )}
 
-      {/* WHOOP/Oura-style 7-Day Interactive Day Switcher Ribbon (fits cleanly on 360px with zero scroll!) */}
+      {toast && (
+        <div role={toast.type === 'err' ? 'alert' : 'status'} className={`mx-auto max-w-6xl w-full px-3 sm:px-5 pt-3`}>
+          <div className={`rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-2 ${toast.type === 'err' ? 'vd-bad' : 'vd-ok'}`}>
+            <span className="flex items-center gap-2 font-medium">
+              {toast.type === 'err' ? <AlertTriangle size={14} /> : <CheckCircle2 size={14} />}
+              {toast.msg}
+            </span>
+            <button type="button" onClick={() => setToast(null)} aria-label="Dismiss"><X size={13} /></button>
+          </div>
+        </div>
+      )}
+
+      {/* Windowed 7-Day Interactive Day Ribbon */}
       {hasData && ['today', 'sleep', 'recovery', 'strain'].includes(tab) && (
-        <div className="border-b border-[var(--vd-rule-faint)] bg-[var(--vd-surface)]">
-          <div className="mx-auto max-w-6xl px-2.5 sm:px-4 py-2 flex items-center justify-between gap-1.5">
-            <button type="button" disabled={selectedIdx <= 0} onClick={() => setSelectedDate(dailySeries[selectedIdx - 1]?.date)} className="keycap-btn p-1 disabled:opacity-30 shrink-0" aria-label="Previous day">
-              <ChevronLeft size={14} />
+        <div className="border-b border-[var(--vd-border-faint)] bg-[var(--vd-surface)]">
+          <div className="mx-auto max-w-6xl px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+            <button type="button" disabled={selectedIdx <= 0} onClick={() => setSelectedDate(dailySeries[selectedIdx - 1]?.date)} className="vd-btn-icon shrink-0" aria-label={settings.lang === 'tr' ? 'Önceki gün' : 'Previous day'}>
+              <ChevronLeft size={16} />
             </button>
-            <div className="flex-1 grid grid-cols-7 gap-1 max-w-xl mx-auto">
-              {dailySeries.slice(-7).map((day) => {
+            <div className="flex-1 grid grid-cols-7 gap-1.5 max-w-xl mx-auto">
+              {ribbonDays.map((day) => {
                 const active = day.date === selectedDay?.date;
+                const lbl = fmtShortDayLabel(day.date, settings.lang);
                 return (
                   <button
                     key={day.date}
                     type="button"
                     onClick={() => setSelectedDate(day.date)}
-                    className={`rounded-lg border py-1 px-0.5 flex flex-col items-center min-w-0 ${active ? 'border-[var(--vd-accent)] bg-[var(--vd-accent-soft)]' : 'border-[var(--vd-rule-faint)] bg-[var(--vd-surface-alt)]'}`}
+                    aria-pressed={active}
+                    className={`rounded-xl border py-1.5 px-1 flex flex-col items-center min-w-0 transition-colors ${
+                      active
+                        ? 'border-[var(--vd-accent)] bg-[var(--vd-accent-soft)]'
+                        : 'border-transparent bg-[var(--vd-surface-2)] hover:bg-[var(--vd-surface-hover)]'
+                    }`}
                   >
-                    <span className="font-mono text-[9px] text-[var(--vd-ink-muted)] sm:hidden">{day.date.slice(8)}</span>
-                    <span className="font-mono text-[9px] text-[var(--vd-ink-muted)] hidden sm:inline">{day.date.slice(5)}</span>
-                    <span className={`mt-1 h-2 w-2 rounded-full ${zoneDot(day.recoveryZone)}`} />
+                    <span className="text-[10px] text-[var(--vd-ink-muted)] font-medium leading-none">{lbl.wk}</span>
+                    <span className={`mt-1 text-xs font-semibold tabular-nums leading-none ${active ? 'text-[var(--vd-accent)]' : 'text-[var(--vd-ink)]'}`}>{lbl.day}</span>
+                    <span className={`mt-1.5 h-1.5 w-1.5 rounded-full ${zoneDot(day.recoveryZone)}`} />
                   </button>
                 );
               })}
             </div>
-            <button type="button" disabled={selectedIdx >= dailySeries.length - 1} onClick={() => setSelectedDate(dailySeries[selectedIdx + 1]?.date)} className="keycap-btn p-1 disabled:opacity-30 shrink-0" aria-label="Next day">
-              <ChevronRight size={14} />
+            <button type="button" disabled={selectedIdx >= dailySeries.length - 1} onClick={() => setSelectedDate(dailySeries[selectedIdx + 1]?.date)} className="vd-btn-icon shrink-0" aria-label={settings.lang === 'tr' ? 'Sonraki gün' : 'Next day'}>
+              <ChevronRight size={16} />
             </button>
           </div>
         </div>
       )}
 
-      <main className="flex-1 mx-auto w-full max-w-6xl px-3 sm:px-4 py-4 pb-24 md:pb-8">
+      <main id="main-content" className="flex-1 mx-auto w-full max-w-6xl px-3 sm:px-5 py-5 pb-24 md:pb-10">
         {tab === 'today' && (
           <TodayView
             t={t} lang={settings.lang} selectedDay={selectedDay} recent14={recent14}
             sleepDebt={sleepDebt} sri={sri} sleepPlanner={sleepPlanner} strainTarget={strainTarget}
-            azm={azm} period7={period7} streaksRecords={streaksRecords} briefing={briefing}
-            hasData={hasData} profile={profile} chronotype={chronotype} onNavigate={setTab} onSelectDate={setSelectedDate}
+            azm={azm} briefing={briefing} hasData={hasData} profile={profile} chronotype={chronotype}
+            onNavigate={setTab} onSelectDate={setSelectedDate}
             onToggleJournalTag={handleToggleJournalTag} onUpdateJournalMeta={handleUpdateJournalMeta}
-            onQuickWater={handleQuickWater} onEnableDemo={() => setSettings((s) => ({ ...s, demoMode: true }))}
+            onQuickWater={handleQuickWater}
+            onToggleRestMode={() => setProfile((p) => ({ ...p, restMode: !p.restMode }))}
+            onOpenManual={() => setManualOpen(true)}
+            onEnableDemo={() => setSettings((s) => ({ ...s, demoMode: true }))}
           />
         )}
         {tab === 'sleep' && (
@@ -382,22 +478,27 @@ export default function App() {
         {tab === 'recovery' && (
           <RecoveryView
             lang={settings.lang} selectedDay={selectedDay} recent7={recent7} recent30={recent30}
-            resilience={resilience} onSelectDate={setSelectedDate}
+            resilience={resilience} streaksRecords={streaksRecords}
+            cycleSummary={cycleSummary} profile={profile}
+            onToggleCycleStart={handleToggleCycleStart} onSelectDate={setSelectedDate}
           />
         )}
         {tab === 'strain' && (
           <StrainView
             lang={settings.lang} selectedDay={selectedDay} recent30={recent30}
-            workouts={activeDataset.workouts || []} arousal={arousal} azm={azm}
-            profile={profile} onSelectDate={setSelectedDate}
+            workouts={activeDataset.workouts || []} heartRateSamples={activeDataset.heartRateSamples || []}
+            arousal={arousal} azm={azm} profile={profile} onSelectDate={setSelectedDate}
             onOpenManual={() => setManualOpen(true)} onDeleteWorkout={handleDeleteWorkout}
           />
         )}
         {tab === 'insights' && (
           <InsightsView
             lang={settings.lang} correlations={correlations} journalImpacts={journalImpacts}
-            telemetryContext={telemetryContext} settings={settings} isDemo={settings.demoMode}
+            period7={period7} period30={period30} selectedDay={selectedDay}
+            meals={activeDataset.meals || []} telemetryContext={telemetryContext}
+            settings={settings} isDemo={settings.demoMode}
             chat={aiChat} onChatChange={setAiChat}
+            onDeleteMeal={handleDeleteMeal} onOpenManual={() => setManualOpen(true)}
           />
         )}
         {tab === 'connect' && (
@@ -412,15 +513,23 @@ export default function App() {
         )}
       </main>
 
-      {/* Non-truncating Mobile Bottom Nav Bar */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--vd-rule-soft)] bg-[var(--vd-surface)] pb-2 pt-1.5" aria-label="Mobile navigation">
+      {/* Clean Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--vd-border)] bg-[var(--vd-surface)] pb-2 pt-1.5" aria-label={settings.lang === 'tr' ? 'Mobil menü' : 'Mobile'}>
         <div className="grid grid-cols-6 px-1">
           {navItems.map((it) => {
             const Icon = it.icon;
             const active = tab === it.id;
             return (
-              <button key={it.id} type="button" onClick={() => setTab(it.id)} className={`flex flex-col items-center justify-center py-1 px-0.5 rounded-md text-[10px] font-mono ${active ? 'text-[var(--vd-accent)] font-bold' : 'text-[var(--vd-ink-muted)]'}`}>
-                <Icon size={18} />
+              <button
+                key={it.id}
+                type="button"
+                onClick={() => setTab(it.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`flex flex-col items-center justify-center py-1 px-0.5 rounded-xl text-[10.5px] font-medium ${
+                  active ? 'text-[var(--vd-accent)] font-semibold' : 'text-[var(--vd-ink-muted)]'
+                }`}
+              >
+                <Icon size={19} />
                 <span className="mt-0.5 whitespace-nowrap">{it.label}</span>
               </button>
             );

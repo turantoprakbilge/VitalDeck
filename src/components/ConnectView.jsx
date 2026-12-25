@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Smartphone, Laptop, Upload, Download, RefreshCw, ShieldCheck, ExternalLink,
-  AlertTriangle, CheckCircle2, Trash2, Server, Globe, ShieldAlert
+  AlertTriangle, CheckCircle2, Trash2, Server, Globe, ShieldAlert, CalendarHeart
 } from 'lucide-react';
 import {
   isAndroidNative, isElectronDesktop, getHealthConnectStatus,
@@ -9,28 +9,38 @@ import {
   syncFromHealthConnect, pushDatasetToDesktop, fetchGoogleFitLegacyData, checkVitalDeckUpdate
 } from '../lib/connectors.js';
 import { parseImportedHealthFile, exportDatasetToCsv } from '../lib/importers.js';
+import { localDateKey } from '../lib/schema.js';
 import { isHardwareVault, readVaultSecret, writeVaultSecret } from '../lib/secureVault.js';
 
 const AUDIT_METRICS = [
   { key: 'sleepSessions', tr: 'Uyku Oturumları', en: 'Sleep Sessions' },
-  { key: 'sleepStages', tr: 'Uyku Evreleri (Derin/REM)', en: 'Sleep Stages' },
+  { key: 'sleepStages', tr: 'Uyku Evreleri', en: 'Sleep Stages' },
   { key: 'hrv', tr: 'HRV (RMSSD)', en: 'HRV (RMSSD)' },
-  { key: 'restingHr', tr: 'İstirahat KAH', en: 'Resting HR' },
-  { key: 'heartRate', tr: 'Sürekli Nabız Örnekleri', en: 'Continuous HR' },
-  { key: 'spo2', tr: 'SpO₂ (Kan Oksijeni)', en: 'SpO₂' },
+  { key: 'restingHr', tr: 'Dinlenme Nabzı', en: 'Resting HR' },
+  { key: 'heartRate', tr: 'Gün İçi Nabız', en: 'Continuous HR' },
+  { key: 'spo2', tr: 'Kan Oksijeni (SpO₂)', en: 'SpO₂' },
   { key: 'respiratoryRate', tr: 'Solunum Hızı', en: 'Respiratory Rate' },
-  { key: 'skinTemp', tr: 'Cilt / Vücut Sıcaklığı', en: 'Skin / Body Temp' },
+  { key: 'skinTemp', tr: 'Cilt Sıcaklığı', en: 'Skin Temp' },
+  { key: 'bodyTemp', tr: 'Vücut Sıcaklığı', en: 'Body Temp' },
   { key: 'steps', tr: 'Adım Sayısı', en: 'Steps' },
   { key: 'activeKcal', tr: 'Aktif Kalori', en: 'Active kcal' },
   { key: 'totalKcal', tr: 'Toplam Kalori', en: 'Total kcal' },
   { key: 'distance', tr: 'Mesafe', en: 'Distance' },
-  { key: 'floors', tr: 'Kat / Yükseklik', en: 'Floors / Elev.' },
+  { key: 'elevation', tr: 'Yükseklik Kazancı', en: 'Elevation' },
+  { key: 'floors', tr: 'Çıkılan Kat', en: 'Floors' },
   { key: 'hydration', tr: 'Su Tüketimi', en: 'Hydration' },
-  { key: 'workouts', tr: 'Antrenman Kayıtları', en: 'Workouts' },
+  { key: 'workouts', tr: 'Antrenmanlar', en: 'Workouts' },
   { key: 'vo2Max', tr: 'VO₂max', en: 'VO₂max' },
   { key: 'bloodPressure', tr: 'Tansiyon', en: 'Blood Pressure' },
   { key: 'weight', tr: 'Kilo / Yağ %', en: 'Weight / Body Fat' }
 ];
+
+function safeNumChange(raw, fallback, { min = 0, max = 99999, allowNull = false } = {}) {
+  if (raw === '') return allowNull ? null : fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
 
 export function ConnectView({
   lang, dataset, dailySeries, settings, profile,
@@ -50,7 +60,7 @@ export function ConnectView({
   useEffect(() => {
     if (android) getHealthConnectStatus().then(setHcStatus).catch(() => {});
     if (desktop) window.vitalDeckDesktop.getSyncInfo().then(setSyncServer).catch(() => {});
-    checkVitalDeckUpdate('1.1.0').then(setUpdateInfo).catch(() => {});
+    checkVitalDeckUpdate('1.2.0').then(setUpdateInfo).catch(() => {});
   }, [android, desktop]);
 
   const runAction = async (fn, okText) => {
@@ -64,7 +74,7 @@ export function ConnectView({
 
   const sourcesAudit = dataset?.sources || {};
   const diags = dataset?.diagnostics || {};
-  const activeCount = AUDIT_METRICS.filter((m) => sourcesAudit[m.key]?.count > 0).length;
+  const activeCount = AUDIT_METRICS.filter((m) => sourcesAudit[m.key]?.count > 0 || (m.key === 'bodyTemp' && diags.bodyTemp?.count > 0)).length;
 
   const downloadBlob = (name, text, mime) => {
     const blob = new Blob([text], { type: mime });
@@ -74,83 +84,94 @@ export function ConnectView({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const todayKey = localDateKey(new Date());
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{tr ? 'Bağlantılar & Ayarlar' : 'Connections & Settings'}</h1>
+        <p className="text-xs text-[var(--vd-ink-muted)] mt-0.5">{tr ? 'Tüm verilerin cihazında yerel olarak tutulur; reklam veya izleyici yoktur.' : 'All data stays locally on your device — zero ads or trackers.'}</p>
+      </div>
+
       {(statusMsg || errorMsg) && (
-        <div className={`rounded-lg border p-3 font-mono text-xs flex items-center gap-2 ${errorMsg ? 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'}`}>
-          {errorMsg ? <AlertTriangle size={14} /> : <CheckCircle2 size={14} />}
-          <span>{errorMsg || statusMsg}</span>
+        <div role={errorMsg ? 'alert' : 'status'} className={`rounded-2xl border p-3.5 text-xs flex items-center gap-2.5 ${errorMsg ? 'vd-bad' : 'vd-ok'}`}>
+          {errorMsg ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />}
+          <span className="font-medium">{errorMsg || statusMsg}</span>
         </div>
       )}
 
-      {/* Oppo Watch X3 Health Connect Panel */}
-      <section className="hw-deck p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#2a2825]">
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#ff5722]">{tr ? 'OPPOWATCH X3 // HEALTH CONNECT KÖPRÜSÜ' : 'OPPOWATCH X3 // HEALTH CONNECT'}</p>
-            <h2 className="mt-0.5 font-display text-2xl font-semibold text-[#f4f1ea] flex items-center gap-2"><Smartphone size={20} className="text-[#ff5722]" /> OHealth → Health Connect</h2>
+      {/* Health Connect Bridge */}
+      <section className="vd-card-hero p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-[var(--vd-accent-soft)] flex items-center justify-center">
+              <Smartphone size={20} className="text-[var(--vd-accent)]" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold">OHealth → Android Health Connect</h2>
+              <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Oppo Watch X3 / Health Connect destekli tüm cihazlar' : 'Oppo Watch X3 & all Health Connect wearables'}</p>
+            </div>
           </div>
-          <div className="font-mono text-[11px] rounded bg-[#1d1c1a] border border-[#35322e] px-2.5 py-1 text-[#f4f1ea]">
-            {activeCount}/{AUDIT_METRICS.length} {tr ? 'SENSÖR AKTİF' : 'ACTIVE'}
-          </div>
+          <span className="vd-pill vd-ok tabular-nums">{activeCount}/{AUDIT_METRICS.length} {tr ? 'Aktif' : 'Active'}</span>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <label className="font-mono text-[10px] text-[#b7b2a8] flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="sync-days" className="text-xs text-[var(--vd-ink-muted)] flex items-center gap-1.5">
             {tr ? 'Aralık:' : 'Window:'}
-            <select value={settings.syncDays || 90} onChange={(e) => onUpdateSettings({ syncDays: Number(e.target.value) })} className="rounded border border-[#3a3630] bg-[#141412] px-2 py-1 text-xs text-[#f4f1ea]">
-              <option value={30}>{tr ? '30g' : '30d'}</option>
-              <option value={90}>{tr ? '90g' : '90d'}</option>
-              <option value={180}>{tr ? '180g' : '180d'}</option>
-              <option value={365}>{tr ? '365g' : '365d'}</option>
+            <select id="sync-days" value={settings.syncDays || 90} onChange={(e) => onUpdateSettings({ syncDays: Number(e.target.value) })} className="vd-input w-auto min-h-[34px] py-1 text-xs">
+              <option value={30}>{tr ? '30 gün' : '30d'}</option>
+              <option value={90}>{tr ? '90 gün' : '90d'}</option>
+              <option value={180}>{tr ? '180 gün' : '180d'}</option>
+              <option value={365}>{tr ? '365 gün' : '365d'}</option>
             </select>
           </label>
           {android ? (
             <>
-              <button type="button" disabled={busy} onClick={() => runAction(async () => { await requestHealthConnectPermissions(); const s = await getHealthConnectStatus(); setHcStatus(s); return s; }, (s) => `İzinler: ${s.permissionsGranted}/${s.permissionsTotal}`)} className="keycap-orange px-3 py-2 text-xs font-semibold">
-                <ShieldCheck size={14} /> {tr ? 'İzin Ver' : 'Permissions'}
+              <button type="button" disabled={busy} onClick={() => runAction(async () => { await requestHealthConnectPermissions(); const s = await getHealthConnectStatus(); setHcStatus(s); return s; }, (s) => `${tr ? 'İzinler:' : 'Permissions:'} ${s.permissionsGranted}/${s.permissionsTotal}`)} className="vd-btn-primary text-xs">
+                <ShieldCheck size={14} /> {tr ? 'İzinleri Yönet' : 'Permissions'}
               </button>
-              <button type="button" disabled={busy} onClick={() => runAction(async () => { const inc = await syncFromHealthConnect(settings.syncDays || 90); onMergeDataset(inc); return inc; }, (inc) => `${inc.sleepSessions?.length || 0} uyku, ${inc.heartRateSamples?.length || 0} nabız, ${inc.dailyMetrics?.length || 0} gün eşitlendi.`)} className="hw-key px-3 py-2 text-xs font-semibold flex items-center gap-1.5">
-                <RefreshCw size={13} /> {tr ? 'Şimdi Eşitle' : 'Sync Now'}
+              <button type="button" disabled={busy} onClick={() => runAction(async () => { const inc = await syncFromHealthConnect(settings.syncDays || 90); onMergeDataset(inc); return inc; }, (inc) => `${inc.sleepSessions?.length || 0} ${tr ? 'uyku' : 'sleep'}, ${inc.heartRateSamples?.length || 0} ${tr ? 'nabız' : 'HR'}, ${inc.dailyMetrics?.length || 0} ${tr ? 'gün eşitlendi.' : 'days synced.'}`)} className="vd-btn text-xs">
+                <RefreshCw size={14} className={busy ? 'animate-spin' : ''} /> {tr ? 'Şimdi Eşitle' : 'Sync Now'}
               </button>
-              <button type="button" onClick={() => runAction(async () => { const r = await openOHealthApp(); if (!r.opened) throw new Error('OHealth bulunamadı'); return r; })} className="hw-key px-3 py-2 text-xs flex items-center gap-1.5">
-                <ExternalLink size={13} /> {tr ? 'OHealth Aç' : 'Open OHealth'}
+              <button type="button" onClick={() => runAction(async () => { const r = await openOHealthApp(); if (!r.opened) throw new Error(tr ? 'OHealth bulunamadı' : 'OHealth not found'); return r; })} className="vd-btn text-xs">
+                <ExternalLink size={14} /> {tr ? 'OHealth Aç' : 'Open OHealth'}
               </button>
-              <button type="button" onClick={() => openHealthConnectSettings()} className="hw-key px-3 py-2 text-xs">{tr ? 'HC Ayarları' : 'HC Settings'}</button>
+              <button type="button" onClick={() => openHealthConnectSettings()} className="vd-btn text-xs">{tr ? 'HC Ayarları' : 'HC Settings'}</button>
             </>
           ) : (
-            <span className="font-mono text-[11px] text-amber-400">{tr ? 'Canlı Health Connect okuma Android APK’dadır.' : 'Live Health Connect runs inside Android APK.'}</span>
+            <span className="vd-pill vd-warn">{tr ? 'Canlı Health Connect okuma Android uygulamasındadır.' : 'Live Health Connect runs inside the Android APK.'}</span>
           )}
         </div>
         {android && hcStatus && (
-          <p className="mt-2.5 font-mono text-[10px] text-[#9b958a]">
-            SDK: {hcStatus.sdkStatus} · İzinler: {hcStatus.permissionsGranted}/{hcStatus.permissionsTotal} · Geçmiş(&gt;30g): {hcStatus.historyAvailable ? '✓' : '×'} · Cilt ΔT API: {hcStatus.skinTempAvailable ? '✓' : '×'}
+          <p className="text-xs text-[var(--vd-ink-muted)] tabular-nums">
+            SDK: {hcStatus.sdkStatus} · {tr ? 'İzin:' : 'Perms:'} {hcStatus.permissionsGranted}/{hcStatus.permissionsTotal} · {tr ? 'Geçmiş (>30g):' : 'History (>30d):'} {hcStatus.historyAvailable ? '✓' : '×'} · {tr ? 'Cilt ΔT:' : 'Skin ΔT:'} {hcStatus.skinTempAvailable ? '✓' : '×'}
           </p>
         )}
       </section>
 
-      {/* Diagnostic Sensor Audit Matrix */}
-      <section className="vd-card p-5">
-        <h3 className="font-display text-lg font-semibold mb-1">{tr ? 'Sensör & OHealth Aktarım Denetim Matrisi' : 'Sensor Diagnostic Matrix'}</h3>
-        <p className="text-xs text-[var(--vd-ink-muted)] mb-3">
-          {tr ? 'İZİN = verilmedi · BOŞ = izin açık ama OHealth yazmadı · AKTİF = gerçek veri alındı.' : 'DENIED = not granted · EMPTY = OHealth did not export · OK = real data synced.'}
-        </p>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      {/* Sensor Audit Matrix */}
+      <section className="vd-card p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-semibold">{tr ? 'Sensör Veri Durumu' : 'Sensor Data Status'}</h2>
+          <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Aktif = veri alındı · İzin Yok = izin verilmedi · Boş = saat/uygulama yazmadı.' : 'OK = synced · Denied = permission missing · Empty = source wrote no records.'}</p>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {AUDIT_METRICS.map((m) => {
             const info = sourcesAudit[m.key];
             const dg = diags[m.key];
-            const active = info && info.count > 0;
+            const active = (info && info.count > 0) || (m.key === 'bodyTemp' && dg?.count > 0);
             const denied = dg?.status === 'DENIED';
+            const cnt = info?.count || dg?.count || 0;
             return (
-              <div key={m.key} className={`rounded-lg border p-2.5 flex items-center justify-between gap-2 ${active ? 'border-emerald-500/40 bg-emerald-500/5' : denied ? 'border-amber-500/40 bg-amber-500/5' : 'border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)]'}`}>
+              <div key={m.key} className="vd-well p-3 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold truncate">{tr ? m.tr : m.en}</div>
-                  <div className="font-mono text-[10px] text-[var(--vd-ink-muted)] truncate">
-                    {active ? `${info.origins.join(', ')} · n=${info.count}` : (denied ? (tr ? 'Health Connect izni yok' : 'Permission denied') : (tr ? 'OHealth aktarmadı' : 'Empty source'))}
+                  <div className="text-[11px] text-[var(--vd-ink-muted)] truncate tabular-nums">
+                    {active ? `${cnt} ${tr ? 'kayıt' : 'pts'}` : (denied ? (tr ? 'İzin gerekli' : 'Needs perm') : (tr ? 'Veri yok' : 'Empty'))}
                   </div>
                 </div>
-                <span className={`font-mono text-[10px] font-bold shrink-0 ${active ? 'text-emerald-600 dark:text-emerald-400' : denied ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--vd-ink-muted)]'}`}>
-                  {active ? (tr ? 'AKTİF' : 'OK') : denied ? (tr ? 'İZİN' : 'DENIED') : (tr ? 'BOŞ' : 'EMPTY')}
+                <span className={`vd-pill text-[10px] ${active ? 'vd-ok' : denied ? 'vd-warn' : 'vd-muted'}`}>
+                  {active ? (tr ? 'Aktif' : 'OK') : denied ? (tr ? 'İzin' : 'Denied') : (tr ? 'Boş' : 'Empty')}
                 </span>
               </div>
             );
@@ -159,108 +180,184 @@ export function ConnectView({
       </section>
 
       {/* Phone ↔ Desktop Paired Sync */}
-      <section className="vd-card p-5">
-        <div className="flex items-center gap-2 mb-2">{desktop ? <Server size={18} className="text-[var(--vd-accent)]" /> : <Laptop size={18} className="text-[var(--vd-accent)]" />}<h3 className="font-display text-lg font-semibold">{desktop ? (tr ? 'Masaüstü Sync Sunucusu' : 'Desktop Sync Server') : (tr ? 'Masaüstüne Gönder (Wi-Fi / Tailscale)' : 'Push to Desktop')}</h3></div>
+      <section className="vd-card p-5 space-y-3">
+        <div className="flex items-center gap-2">
+          {desktop ? <Server size={18} className="text-[var(--vd-accent)]" /> : <Laptop size={18} className="text-[var(--vd-accent)]" />}
+          <h2 className="text-base font-semibold">{desktop ? (tr ? 'Masaüstü Eşitleme Sunucusu' : 'Desktop Sync Server') : (tr ? 'Masaüstüne Gönder (Wi-Fi / Tailscale)' : 'Push to Desktop')}</h2>
+        </div>
         {desktop ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" disabled={busy} onClick={() => runAction(async () => { const n = await window.vitalDeckDesktop.toggleSyncServer(!syncServer?.running); setSyncServer(n); return n; })} className="keycap-orange px-3.5 py-2 text-xs font-semibold">
-              {syncServer?.running ? (tr ? 'Sunucuyu Durdur' : 'Stop Server') : (tr ? 'Sync Sunucusunu Başlat' : 'Start Sync Server')}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button type="button" disabled={busy} onClick={() => runAction(async () => { const n = await window.vitalDeckDesktop.toggleSyncServer(!syncServer?.running); setSyncServer(n); return n; })} className="vd-btn-primary text-xs">
+              {syncServer?.running ? (tr ? 'Sunucuyu Durdur' : 'Stop Server') : (tr ? 'Sunucuyu Başlat' : 'Start Server')}
             </button>
             {syncServer?.running && (
-              <span className="font-mono text-xs bg-[var(--vd-surface-alt)] border border-[var(--vd-rule-soft)] rounded px-3 py-1.5 select-all break-all">
+              <span className="vd-well px-3 py-2 text-xs font-mono select-all break-all">
                 {(syncServer.urls || []).join(' | ')} · TOKEN: <strong>{syncServer.token}</strong>
               </span>
             )}
           </div>
         ) : (
           <div className="grid gap-2.5 sm:grid-cols-3 items-end">
-            <input type="url" value={settings.syncDesktopUrl} onChange={(e) => onUpdateSettings({ syncDesktopUrl: e.target.value })} placeholder="http://100.110.143.6:18421" className="sm:col-span-2 rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-3 py-2 font-mono text-xs" />
-            <input type="text" value={settings.syncToken} onChange={(e) => onUpdateSettings({ syncToken: e.target.value })} placeholder="TOKEN" className="rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-3 py-2 font-mono text-xs" />
-            <button type="button" disabled={busy} onClick={() => runAction(() => pushDatasetToDesktop({ desktopUrl: settings.syncDesktopUrl, token: settings.syncToken, dataset }), (r) => `${r.receivedDays || 0} gün masaüstüne gönderildi!`)} className="keycap-orange px-4 py-2 text-xs font-semibold sm:col-span-3 w-fit">
-              <Laptop size={14} /> {tr ? 'Tüm Veriyi Masaüstüne Gönder' : 'Push to Desktop'}
+            <div className="sm:col-span-2">
+              <label htmlFor="sync-url" className="block text-xs text-[var(--vd-ink-muted)] mb-1">{tr ? 'Masaüstü Adresi' : 'Desktop URL'}</label>
+              <input id="sync-url" type="url" value={settings.syncDesktopUrl} onChange={(e) => onUpdateSettings({ syncDesktopUrl: e.target.value })} placeholder="http://100.x.y.z:18421" className="vd-input" />
+            </div>
+            <div>
+              <label htmlFor="sync-token" className="block text-xs text-[var(--vd-ink-muted)] mb-1">{tr ? 'Eşleştirme Kodu' : 'Pairing Token'}</label>
+              <input id="sync-token" type="text" value={settings.syncToken} onChange={(e) => onUpdateSettings({ syncToken: e.target.value })} placeholder="6 haneli kod" className="vd-input" />
+            </div>
+            <button type="button" disabled={busy} onClick={() => runAction(() => pushDatasetToDesktop({ desktopUrl: settings.syncDesktopUrl, token: settings.syncToken, dataset }), (r) => `${r.receivedDays || 0} ${tr ? 'gün masaüstüne gönderildi!' : 'days pushed to desktop!'}`)} className="vd-btn-primary text-xs sm:col-span-3 w-fit">
+              <Laptop size={14} /> {tr ? 'Tüm Veriyi Gönder' : 'Push Dataset'}
             </button>
           </div>
         )}
       </section>
 
-      {/* Profile, Goals & Rest Mode */}
-      <section className="vd-card p-5 space-y-3">
+      {/* Profile & Goals */}
+      <section className="vd-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-lg font-semibold">{tr ? 'Profil, Hedefler & Dinlenme Modu' : 'Profile, Goals & Rest Mode'}</h3>
-          <button
-            type="button"
-            onClick={() => onUpdateProfile({ restMode: !profile.restMode })}
-            className={`rounded border px-3 py-1 font-mono text-[11px] font-semibold inline-flex items-center gap-1.5 ${profile.restMode ? 'border-sky-500 bg-sky-500 text-white' : 'border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)]'}`}
-          >
-            <ShieldAlert size={13} /> {tr ? 'Dinlenme Modu' : 'Rest Mode'}: {profile.restMode ? 'ON' : 'OFF'}
-          </button>
+          <h2 className="text-base font-semibold">{tr ? 'Profil & Hedefler' : 'Profile & Goals'}</h2>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onUpdateProfile({ restMode: !profile.restMode })}
+              className={`vd-btn text-xs ${profile.restMode ? 'border-[var(--vd-accent)] bg-[var(--vd-accent-soft)] text-[var(--vd-accent)]' : ''}`}
+            >
+              <ShieldAlert size={14} /> {tr ? 'Dinlenme Modu:' : 'Rest Mode:'} {profile.restMode ? (tr ? 'Açık' : 'On') : (tr ? 'Kapalı' : 'Off')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateProfile({ cycleTrackingEnabled: !profile.cycleTrackingEnabled })}
+              className={`vd-btn text-xs ${profile.cycleTrackingEnabled ? 'border-rose-500/50 bg-[var(--vd-rose-soft)] text-[var(--vd-rose-text)]' : ''}`}
+            >
+              <CalendarHeart size={14} /> {tr ? 'Döngü Takibi:' : 'Cycle Log:'} {profile.cycleTrackingEnabled ? (tr ? 'Açık' : 'On') : (tr ? 'Kapalı' : 'Off')}
+            </button>
+          </div>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-          <label><span className="font-mono text-[10px] uppercase text-[var(--vd-ink-muted)]">{tr ? 'Yaş' : 'Age'}</span><input type="number" min={14} max={100} value={profile.age} onChange={(e) => onUpdateProfile({ age: Number(e.target.value) })} className="mt-1 w-full rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono" /></label>
-          <label><span className="font-mono text-[10px] uppercase text-[var(--vd-ink-muted)]">{tr ? 'Cinsiyet' : 'Sex'}</span><select value={profile.sex} onChange={(e) => onUpdateProfile({ sex: e.target.value })} className="mt-1 w-full rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono"><option value="male">{tr ? 'Erkek' : 'Male'}</option><option value="female">{tr ? 'Kadın' : 'Female'}</option></select></label>
-          <label><span className="font-mono text-[10px] uppercase text-[var(--vd-ink-muted)]">{tr ? 'Boy (cm)' : 'Height (cm)'}</span><input type="number" value={profile.heightCm ?? ''} placeholder="180" onChange={(e) => onUpdateProfile({ heightCm: e.target.value ? Number(e.target.value) : null })} className="mt-1 w-full rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono" /></label>
-          <label><span className="font-mono text-[10px] uppercase text-[var(--vd-ink-muted)]">{tr ? 'Kilo (kg)' : 'Weight (kg)'}</span><input type="number" step="0.1" value={profile.weightKg ?? ''} placeholder="76" onChange={(e) => onUpdateProfile({ weightKg: e.target.value ? Number(e.target.value) : null })} className="mt-1 w-full rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono" /></label>
-          <label><span className="font-mono text-[10px] uppercase text-[var(--vd-ink-muted)]">{tr ? 'Hedef Uyku (sa)' : 'Sleep Target'}</span><input type="number" step="0.5" min={6} max={10} value={profile.targetSleepHours} onChange={(e) => onUpdateProfile({ targetSleepHours: Number(e.target.value) })} className="mt-1 w-full rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono" /></label>
-          <label><span className="font-mono text-[10px] uppercase text-[var(--vd-ink-muted)]">{tr ? 'Hedef Uyanış' : 'Wake Time'}</span><input type="time" value={profile.targetWakeTime || '07:00'} onChange={(e) => onUpdateProfile({ targetWakeTime: e.target.value })} className="mt-1 w-full rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono" /></label>
-          <label><span className="font-mono text-[10px] uppercase text-[var(--vd-ink-muted)]">{tr ? 'Adım Hedefi' : 'Steps Goal'}</span><input type="number" step="500" value={profile.stepsGoal || 8500} onChange={(e) => onUpdateProfile({ stepsGoal: Number(e.target.value) })} className="mt-1 w-full rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono" /></label>
-          <label><span className="font-mono text-[10px] uppercase text-[var(--vd-ink-muted)]">{tr ? 'Ölçülen HRmax' : 'HRmax'}</span><input type="number" value={profile.measuredHrMax ?? ''} placeholder="Tanaka" onChange={(e) => onUpdateProfile({ measuredHrMax: e.target.value ? Number(e.target.value) : null })} className="mt-1 w-full rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono" /></label>
+          <div><label htmlFor="pf-age" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Yaş' : 'Age'}</label><input id="pf-age" type="number" min={14} max={100} value={profile.age} onChange={(e) => onUpdateProfile({ age: safeNumChange(e.target.value, profile.age, { min: 14, max: 100 }) })} className="vd-input tabular-nums" /></div>
+          <div><label htmlFor="pf-sex" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Cinsiyet' : 'Sex'}</label><select id="pf-sex" value={profile.sex} onChange={(e) => onUpdateProfile({ sex: e.target.value })} className="vd-input"><option value="male">{tr ? 'Erkek' : 'Male'}</option><option value="female">{tr ? 'Kadın' : 'Female'}</option></select></div>
+          <div><label htmlFor="pf-ht" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Boy (cm)' : 'Height (cm)'}</label><input id="pf-ht" type="number" value={profile.heightCm ?? ''} placeholder="180" onChange={(e) => onUpdateProfile({ heightCm: safeNumChange(e.target.value, null, { min: 120, max: 230, allowNull: true }) })} className="vd-input tabular-nums" /></div>
+          <div><label htmlFor="pf-wt" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Kilo (kg)' : 'Weight (kg)'}</label><input id="pf-wt" type="number" step="0.1" value={profile.weightKg ?? ''} placeholder="76" onChange={(e) => onUpdateProfile({ weightKg: safeNumChange(e.target.value, null, { min: 30, max: 250, allowNull: true }) })} className="vd-input tabular-nums" /></div>
+          <div><label htmlFor="pf-slp" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Uyku Hedefi (sa)' : 'Sleep Target (h)'}</label><input id="pf-slp" type="number" step="0.5" min={6} max={10} value={profile.targetSleepHours} onChange={(e) => onUpdateProfile({ targetSleepHours: safeNumChange(e.target.value, 7.5, { min: 6, max: 10 }) })} className="vd-input tabular-nums" /></div>
+          <div><label htmlFor="pf-wake" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Hedef Uyanış' : 'Target Wake'}</label><input id="pf-wake" type="time" value={profile.targetWakeTime || '07:00'} onChange={(e) => onUpdateProfile({ targetWakeTime: e.target.value })} className="vd-input tabular-nums" /></div>
+          <div><label htmlFor="pf-stp" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Adım Hedefi' : 'Steps Goal'}</label><input id="pf-stp" type="number" step="500" value={profile.stepsGoal || 8500} onChange={(e) => onUpdateProfile({ stepsGoal: safeNumChange(e.target.value, 8500, { min: 1000, max: 50000 }) })} className="vd-input tabular-nums" /></div>
+          <div><label htmlFor="pf-hrmax" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Ölçülen Maks. Nabız' : 'Measured Max HR'}</label><input id="pf-hrmax" type="number" value={profile.measuredHrMax ?? ''} placeholder={tr ? 'Otomatik' : 'Auto'} onChange={(e) => onUpdateProfile({ measuredHrMax: safeNumChange(e.target.value, null, { min: 120, max: 230, allowNull: true }) })} className="vd-input tabular-nums" /></div>
         </div>
       </section>
 
-      {/* Google Legacy + Import/Export + AI */}
+      {/* Import / Export & AI Settings */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="vd-card p-5 space-y-2.5">
-          <div className="flex items-center gap-2"><Globe size={16} className="text-[var(--vd-accent)]" /><h3 className="font-display text-lg font-semibold">{tr ? 'Google Fit REST (Eski) & Dosya Aktarımı' : 'Google Fit Legacy & Files'}</h3></div>
-          <p className="text-[11px] text-[var(--vd-ink-muted)]">{tr ? 'Google Fit REST API 2026 sonunda kapanıyor; Takeout CSV veya Health Connect JSON önerilir.' : 'Google Fit REST sunsets end of 2026; Takeout CSV or Health Connect JSON recommended.'}</p>
-          <div className="flex flex-wrap gap-2">
-            <label className="keycap-orange px-3 py-2 text-xs font-semibold cursor-pointer"><Upload size={14} /> {tr ? 'CSV / JSON İçe Aktar' : 'Import CSV / JSON'}<input type="file" accept=".json,.csv" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; await runAction(async () => { const p = parseImportedHealthFile(f.name, await f.text()); onMergeDataset(p.dataset); return p; }, (p) => `${p.format}: ${p.summary.daily}${tr ? 'g' : 'd'}`); e.target.value = ''; }} className="sr-only" /></label>
-            <button type="button" onClick={() => downloadBlob(`vitaldeck-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(dataset, null, 2), 'application/json')} className="keycap-btn px-3 py-2 text-xs"><Download size={14} /> JSON</button>
-            <button type="button" onClick={() => downloadBlob(`vitaldeck-${new Date().toISOString().slice(0, 10)}.csv`, exportDatasetToCsv(dailySeries), 'text/csv')} className="keycap-btn px-3 py-2 text-xs"><Download size={14} /> CSV</button>
+        <section className="vd-card p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Globe size={17} className="text-[var(--vd-accent)]" />
+            <h2 className="text-base font-semibold">{tr ? 'Dosya İçe / Dışa Aktarma' : 'Import & Export Files'}</h2>
           </div>
-          <div className="pt-2 flex gap-2">
-            <input type="text" value={settings.googleClientId} onChange={(e) => onUpdateSettings({ googleClientId: e.target.value })} placeholder={tr ? 'Google OAuth Client ID (ops.)' : 'Google OAuth Client ID (opt.)'} className="flex-1 rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs" />
-            {desktop ? (
-              <button type="button" onClick={() => runAction(async () => { const r = await window.vitalDeckDesktop.startGoogleOAuth(settings.googleClientId.trim()); const d = await fetchGoogleFitLegacyData(r.accessToken, 30); onMergeDataset(d); return d; })} className="keycap-btn px-3 py-1.5 text-xs">OAuth</button>
-            ) : (
-              <input type="password" value={googleToken} onChange={(e) => setGoogleToken(e.target.value)} placeholder="Token" className="w-24 rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2 py-1.5 font-mono text-xs" />
-            )}
+          <p className="text-xs text-[var(--vd-ink-muted)]">
+            {tr
+              ? 'Oura Ring JSON/CSV, WHOOP CSV, OHealth CSV/JSON, Google Takeout Fit CSV, Health Connect JSON ve VitalDeck yedekleri desteklenir.'
+              : 'Supports Oura Ring JSON/CSV, WHOOP CSV, OHealth CSV/JSON, Google Takeout Fit CSV, Health Connect JSON & VitalDeck backups.'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <label className="vd-btn-primary text-xs cursor-pointer">
+              <Upload size={14} /> {tr ? 'Dosya Seç (CSV / JSON)' : 'Import CSV / JSON'}
+              <input
+                type="file"
+                accept=".json,.csv"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  await runAction(
+                    async () => { const p = parseImportedHealthFile(f.name, await f.text()); onMergeDataset(p.dataset); return p; },
+                    (p) => `${p.format}: ${p.summary.daily} ${tr ? 'gün' : 'd'}, ${p.summary.sleep} ${tr ? 'uyku' : 'sleep'}, ${p.summary.workouts} ${tr ? 'egzersiz' : 'workouts'}`
+                  );
+                  e.target.value = '';
+                }}
+                className="sr-only"
+              />
+            </label>
+            <button type="button" onClick={() => downloadBlob(`vitaldeck-${todayKey}.json`, JSON.stringify(dataset, null, 2), 'application/json')} className="vd-btn text-xs"><Download size={14} /> JSON</button>
+            <button type="button" onClick={() => downloadBlob(`vitaldeck-${todayKey}.csv`, exportDatasetToCsv(dailySeries), 'text/csv')} className="vd-btn text-xs"><Download size={14} /> CSV</button>
+          </div>
+          <div className="pt-2 border-t border-[var(--vd-border-faint)] space-y-2">
+            <div className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Google Fit REST (Eski API — 2026 sonunda kapanıyor)' : 'Google Fit REST (Legacy)'}</div>
+            <div className="flex flex-wrap gap-2">
+              {desktop ? (
+                <>
+                  <input type="text" value={settings.googleClientId} onChange={(e) => onUpdateSettings({ googleClientId: e.target.value })} placeholder="Google OAuth Client ID" aria-label="Google Client ID" className="vd-input flex-1 min-w-[180px] text-xs" />
+                  <button type="button" disabled={busy || !settings.googleClientId.trim()} onClick={() => runAction(async () => { const r = await window.vitalDeckDesktop.startGoogleOAuth(settings.googleClientId.trim()); const d = await fetchGoogleFitLegacyData(r.accessToken, 30); onMergeDataset(d); return d; }, (d) => `${d.dailyMetrics.length} ${tr ? 'gün alındı.' : 'days pulled.'}`)} className="vd-btn text-xs">OAuth</button>
+                </>
+              ) : (
+                <>
+                  <input type="password" value={googleToken} onChange={(e) => setGoogleToken(e.target.value)} placeholder="OAuth Access Token" aria-label="Google OAuth Token" className="vd-input flex-1 min-w-[160px] text-xs" />
+                  <button type="button" disabled={busy || !googleToken.trim()} onClick={() => runAction(async () => { const d = await fetchGoogleFitLegacyData(googleToken.trim(), 30); onMergeDataset(d); return d; }, (d) => `${d.dailyMetrics.length} ${tr ? 'gün alındı.' : 'days pulled.'}`)} className="vd-btn text-xs">{tr ? 'Çek' : 'Fetch'}</button>
+                </>
+              )}
+            </div>
           </div>
         </section>
 
-        <section className="vd-card p-5 space-y-2.5">
-          <h3 className="font-display text-lg font-semibold">{tr ? 'AI Sağlayıcı & Demo Kontrolü' : 'AI Provider & Demo'}</h3>
-          <select value={settings.aiProvider} onChange={(e) => onUpdateSettings({ aiProvider: e.target.value })} className="w-full rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-2 font-mono text-xs">
-            <option value="local">{tr ? 'Sıfır-Anahtar Yerel Kanıt Motoru' : 'Zero-Key Local Engine'}</option>
-            <option value="toprak-ai">Toprak AI Server (Tailscale HTTPS :8443)</option>
-            <option value="gemini">Google Gemini API (Interactions v1)</option>
-            <option value="openai">{tr ? 'OpenAI-Uyumlu Endpoint' : 'OpenAI-Compatible Endpoint'}</option>
-          </select>
+        <section className="vd-card p-5 space-y-3">
+          <h2 className="text-base font-semibold">{tr ? 'AI Koç Sağlayıcı & Veri Kontrolü' : 'AI Provider & Data Controls'}</h2>
+          <div>
+            <label htmlFor="ai-prov" className="block text-xs text-[var(--vd-ink-muted)] mb-1">{tr ? 'Sağlayıcı' : 'Provider'}</label>
+            <select id="ai-prov" value={settings.aiProvider} onChange={(e) => onUpdateSettings({ aiProvider: e.target.value })} className="vd-input text-xs">
+              <option value="local">{tr ? 'Yerel Özet Motoru (Anahtar Gerekmez)' : 'Local Summary Engine (No Key)'}</option>
+              <option value="toprak-ai">Toprak AI Server (Tailscale HTTPS)</option>
+              <option value="gemini">Google Gemini API</option>
+              <option value="openai">{tr ? 'OpenAI-Uyumlu Adres' : 'OpenAI-Compatible Endpoint'}</option>
+            </select>
+          </div>
           {settings.aiProvider !== 'local' && (
-            <div className="grid grid-cols-2 gap-2">
-              <input type="url" value={settings.aiBaseUrl} onChange={(e) => onUpdateSettings({ aiBaseUrl: e.target.value })} placeholder="https://toprak.tail4c4803.ts.net:8443/v1" className="rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs" />
-              <input type="text" value={settings.aiModel} onChange={(e) => onUpdateSettings({ aiModel: e.target.value })} placeholder="gemini/gemini-helium" className="rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs" />
-              <input
-                type="password"
-                value={readVaultSecret('vd_ai_api_key', settings.aiApiKey)}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  const savedInVault = writeVaultSecret('vd_ai_api_key', val);
-                  onUpdateSettings({ aiApiKey: savedInVault ? '' : val });
-                }}
-                placeholder={settings.aiProvider === 'gemini' ? 'Gemini API Key (BYOK)' : 'Bearer Token (AI_SERVER_API_KEY)'}
-                className="col-span-2 rounded border border-[var(--vd-rule-soft)] bg-[var(--vd-surface-alt)] px-2.5 py-1.5 font-mono text-xs"
-              />
-              {isHardwareVault() && (
-                <div className="col-span-2 font-mono text-[10px] text-[var(--vd-ink-muted)]">
-                  {tr ? 'Android Keystore (AES-256-GCM) ile yedekleme dışında saklanır.' : 'Encrypted via Android Keystore (excluded from backups).'}
+            <div className="space-y-2.5">
+              {(settings.aiProvider === 'toprak-ai' || settings.aiProvider === 'openai') && (
+                <div>
+                  <label htmlFor="ai-url" className="block text-xs text-[var(--vd-ink-muted)] mb-1">API URL</label>
+                  <input id="ai-url" type="url" value={settings.aiBaseUrl} onChange={(e) => onUpdateSettings({ aiBaseUrl: e.target.value })} placeholder="https://.../v1" className="vd-input text-xs" />
                 </div>
               )}
+              <div>
+                <label htmlFor="ai-model" className="block text-xs text-[var(--vd-ink-muted)] mb-1">Model</label>
+                <input
+                  id="ai-model"
+                  type="text"
+                  value={settings.aiProvider === 'gemini' ? (settings.geminiModel || 'gemini-4-hydrogen') : settings.aiModel}
+                  onChange={(e) => onUpdateSettings(settings.aiProvider === 'gemini' ? { geminiModel: e.target.value } : { aiModel: e.target.value })}
+                  className="vd-input text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="ai-key" className="block text-xs text-[var(--vd-ink-muted)] mb-1">{settings.aiProvider === 'gemini' ? 'Gemini API Key' : 'Bearer Token'}</label>
+                <input
+                  id="ai-key"
+                  type="password"
+                  value={readVaultSecret('vd_ai_api_key', settings.aiApiKey)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const savedInVault = writeVaultSecret('vd_ai_api_key', val);
+                    onUpdateSettings({ aiApiKey: savedInVault ? '' : val });
+                  }}
+                  placeholder="••••••••"
+                  className="vd-input text-xs"
+                />
+                {isHardwareVault() && (
+                  <p className="mt-1 text-[11px] text-[var(--vd-ink-muted)]">{tr ? 'Android Keystore ile şifreli saklanır.' : 'Encrypted via Android Keystore.'}</p>
+                )}
+              </div>
             </div>
           )}
-          <div className="flex flex-wrap gap-2 pt-2">
-            <button type="button" onClick={onToggleDemo} className="keycap-btn px-3 py-1.5 text-xs font-semibold">{settings.demoMode ? (tr ? 'Demoyu Kapat' : 'Close Demo') : (tr ? 'Akademik Demo' : 'Demo Mode')}</button>
-            <button type="button" onClick={onClearData} className="keycap-btn px-3 py-1.5 text-xs text-rose-500 border-rose-500/40"><Trash2 size={13} /> {tr ? 'Veriyi Sil' : 'Clear'}</button>
-            {updateInfo?.hasUpdate && <a href={updateInfo.apkUrl || updateInfo.releaseUrl} target="_blank" rel="noreferrer" className="font-mono text-xs text-[var(--vd-accent)] underline self-center">v{updateInfo.latestVersion} →</a>}
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--vd-border-faint)]">
+            <button type="button" onClick={onToggleDemo} className="vd-btn text-xs">
+              {settings.demoMode ? (tr ? 'Demoyu Kapat' : 'Close Demo') : (tr ? 'Örnek Demo Aç' : 'Demo Mode')}
+            </button>
+            <button type="button" onClick={onClearData} className="vd-btn text-xs text-[var(--vd-rose-text)] border-rose-500/35">
+              <Trash2 size={14} /> {tr ? 'Tüm Veriyi Sil' : 'Clear Data'}
+            </button>
+            {updateInfo?.hasUpdate && (
+              <a href={updateInfo.apkUrl || updateInfo.releaseUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[var(--vd-accent)] underline ml-auto">
+                v{updateInfo.latestVersion} →
+              </a>
+            )}
           </div>
         </section>
       </div>

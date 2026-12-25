@@ -1,13 +1,12 @@
 /**
- * Real Statistical Insights Engine — zero hallucinated correlations!
- * Computes Pearson r, Spearman rho, Student-t two-tailed p-values (incomplete beta),
+ * Real Statistical Insights Engine — zero fabricated correlations, zero circular pairs!
+ * Computes Pearson r, Spearman rho, exact Student-t two-tailed p-values,
  * Benjamini-Hochberg FDR q-values, and Welch's t / Cohen's d journal comparisons.
  */
 import { mean, stdDev } from './science.js';
-import { JOURNAL_TAGS } from './schema.js';
+import { JOURNAL_TAGS, diffCalendarDays } from './schema.js';
 
 function logGamma(z) {
-  // Lanczos approximation (g=7, 9 coeffs)
   const p = [
     0.99999999999980993, 676.5203681218851, -1259.1392167224028,
     771.32342877765313, -176.61502916214059, 12.507343278686905,
@@ -63,7 +62,6 @@ function betaInc(a, b, x) {
   return 1 - (bt * betacf(b, a, 1 - x)) / b;
 }
 
-/** Exact two-tailed p-value for Student's t statistic with df degrees of freedom */
 export function studentTTwoTailedP(tAbs, df) {
   if (!Number.isFinite(tAbs) || !Number.isFinite(df) || df <= 0) return null;
   const x = df / (df + tAbs * tAbs);
@@ -104,7 +102,7 @@ export function pearsonCorrelation(xs, ys) {
     dx += vx * vx;
     dy += vy * vy;
   }
-  if (dx === 0 || dy === 0) return { n, r: null, p: null };
+  if (dx <= 1e-9 || dy <= 1e-9) return { n, r: null, p: null };
   const r = Math.max(-1, Math.min(1, num / Math.sqrt(dx * dy)));
   if (Math.abs(r) >= 0.999999) return { n, r: Number(r.toFixed(3)), p: 0 };
   const t = Math.abs(r) * Math.sqrt((n - 2) / (1 - r * r));
@@ -118,17 +116,14 @@ export function spearmanCorrelation(xs, ys) {
     if (Number.isFinite(xs[i]) && Number.isFinite(ys[i])) pairs.push([xs[i], ys[i]]);
   }
   if (pairs.length < 7) return { n: pairs.length, rho: null, p: null };
-  const rx = ranks(pairs.map((p) => p[0]));
-  const ry = ranks(pairs.map((p) => p[1]));
-  const res = pearsonCorrelation(rx, ry);
+  const res = pearsonCorrelation(ranks(pairs.map((p) => p[0])), ranks(pairs.map((p) => p[1])));
   return { n: res.n, rho: res.r, p: res.p };
 }
 
-/** Benjamini-Hochberg False Discovery Rate adjustment */
 function applyBenjaminiHochberg(items) {
   const valid = items.map((it, idx) => ({ idx, p: it.p })).filter((x) => Number.isFinite(x.p));
   const m = valid.length;
-  if (!m) return items;
+  if (!m) return items.map((it) => ({ ...it, q: null }));
   valid.sort((a, b) => a.p - b.p);
   const qVals = new Array(m);
   let minSoFar = 1;
@@ -138,35 +133,42 @@ function applyBenjaminiHochberg(items) {
     qVals[i] = Number(Math.min(1, q).toFixed(4));
   }
   const out = items.map((it) => ({ ...it, q: null }));
-  valid.forEach((v, i) => {
-    out[v.idx].q = qVals[i];
-  });
+  valid.forEach((v, i) => { out[v.idx].q = qVals[i]; });
   return out;
 }
 
+// Strictly non-coupled physiological pairs (removed circular sleepEfficiency → recoveryScore!)
 const CORRELATION_PAIRS = [
   {
     id: 'sleep_next_hrv',
-    labelTr: 'Uyku Süresi → Ertesi Gün lnRMSSD (HRV)',
-    labelEn: 'Sleep Duration → Next-Day lnRMSSD (HRV)',
+    labelTr: 'Uyku Süresi → Ertesi Gün HRV (ln)',
+    labelEn: 'Sleep Duration → Next-Day HRV (ln)',
     getX: (d) => (d.sleepMin != null ? d.sleepMin / 60 : null),
-    getY: (d, next) => (next ? next.lnRmssd : null),
+    getY: (_d, next) => (next ? next.lnRmssd : null),
+    lag: 1
+  },
+  {
+    id: 'sleep_next_rhr',
+    labelTr: 'Uyku Süresi → Ertesi Gün Dinlenme Nabzı',
+    labelEn: 'Sleep Duration → Next-Day Resting HR',
+    getX: (d) => (d.sleepMin != null ? d.sleepMin / 60 : null),
+    getY: (_d, next) => (next ? next.restingHr : null),
     lag: 1
   },
   {
     id: 'trimp_next_hrv',
-    labelTr: 'Günlük Efor (TRIMP) → Ertesi Gün lnRMSSD',
-    labelEn: 'Daily Load (TRIMP) → Next-Day lnRMSSD',
+    labelTr: 'Günlük Efor → Ertesi Gün HRV (ln)',
+    labelEn: 'Daily Load → Next-Day HRV (ln)',
     getX: (d) => (d.hasLoadData ? d.totalTrimp : null),
-    getY: (d, next) => (next ? next.lnRmssd : null),
+    getY: (_d, next) => (next ? next.lnRmssd : null),
     lag: 1
   },
   {
     id: 'trimp_next_rhr',
-    labelTr: 'Günlük Efor (TRIMP) → Ertesi Gün İstirahat KAH',
-    labelEn: 'Daily Load (TRIMP) → Next-Day Resting HR',
+    labelTr: 'Günlük Efor → Ertesi Gün Dinlenme Nabzı',
+    labelEn: 'Daily Load → Next-Day Resting HR',
     getX: (d) => (d.hasLoadData ? d.totalTrimp : null),
-    getY: (d, next) => (next ? next.restingHr : null),
+    getY: (_d, next) => (next ? next.restingHr : null),
     lag: 1
   },
   {
@@ -174,12 +176,20 @@ const CORRELATION_PAIRS = [
     labelTr: 'Günlük Adım → O Gece Derin Uyku %',
     labelEn: 'Daily Steps → Deep Sleep % That Night',
     getX: (d) => d.steps,
-    getY: (d, next) => (next ? next.deepPct : null),
+    getY: (_d, next) => (next ? next.deepPct : null),
+    lag: 1
+  },
+  {
+    id: 'meal_gap_rhr',
+    labelTr: 'Son Öğün-Uyku Aralığı → Dinlenme Nabzı',
+    labelEn: 'Last Meal-to-Bed Gap → Resting HR',
+    getX: (d) => d.lastMealHoursBeforeBed,
+    getY: (_d, next) => (next ? next.restingHr : null),
     lag: 1
   },
   {
     id: 'bedtime_rhr',
-    labelTr: 'Uyku Başlangıç Saati → İstirahat KAH',
+    labelTr: 'Yatış Saati → Dinlenme Nabzı',
     labelEn: 'Bedtime Hour → Resting HR',
     getX: (d) => {
       const h = d.sleep?.bedtimeHour;
@@ -190,35 +200,27 @@ const CORRELATION_PAIRS = [
     lag: 0
   },
   {
-    id: 'sleep_eff_recovery',
-    labelTr: 'Uyku Verimliliği % → Toparlanma Skoru',
-    labelEn: 'Sleep Efficiency % → Recovery Index',
-    getX: (d) => d.sleepEfficiencyPct,
-    getY: (d) => d.recoveryScore,
-    lag: 0
-  },
-  {
     id: 'temp_hrv',
-    labelTr: 'Cilt Sıcaklık Sapması (ΔT) → lnRMSSD',
-    labelEn: 'Skin Temp ΔT → lnRMSSD',
+    labelTr: 'Cilt Sıcaklık Sapması → HRV (ln)',
+    labelEn: 'Skin Temp Deviation → HRV (ln)',
     getX: (d) => d.tempDevC,
     getY: (d) => d.lnRmssd,
     lag: 0
   },
   {
     id: 'rhr_hrv',
-    labelTr: 'İstirahat KAH → lnRMSSD (İç Tutarlılık)',
-    labelEn: 'Resting HR → lnRMSSD (Internal Consistency)',
+    labelTr: 'Dinlenme Nabzı → HRV (ln)',
+    labelEn: 'Resting HR → HRV (ln)',
     getX: (d) => d.restingHr,
     getY: (d) => d.lnRmssd,
     lag: 0
   },
   {
-    id: 'deep_rem',
-    labelTr: 'Derin Uyku % → REM Uyku %',
-    labelEn: 'Deep Sleep % → REM Sleep %',
-    getX: (d) => d.deepPct,
-    getY: (d) => d.remPct,
+    id: 'resp_rhr',
+    labelTr: 'Solunum Hızı → Dinlenme Nabzı',
+    labelEn: 'Respiratory Rate → Resting HR',
+    getX: (d) => d.respiratoryRate,
+    getY: (d) => d.restingHr,
     lag: 0
   }
 ];
@@ -232,11 +234,7 @@ export function computeCorrelationInsights(dailySeries) {
       const d = dailySeries[i];
       const next = spec.lag === 1 ? dailySeries[i + 1] : d;
       if (!next) continue;
-      // Ensure lag=1 really compares consecutive calendar days
-      if (spec.lag === 1) {
-        const diffDays = Math.round((new Date(next.date) - new Date(d.date)) / 86400000);
-        if (diffDays !== 1) continue;
-      }
+      if (spec.lag === 1 && diffCalendarDays(d.date, next.date) !== 1) continue;
       const x = spec.getX(d, next);
       const y = spec.getY(d, next);
       if (Number.isFinite(x) && Number.isFinite(y)) {
@@ -258,23 +256,21 @@ export function computeCorrelationInsights(dailySeries) {
     };
   });
 
-  const adjusted = applyBenjaminiHochberg(raw);
-  return adjusted.sort((a, b) => {
+  return applyBenjaminiHochberg(raw).sort((a, b) => {
     if (a.sufficient !== b.sufficient) return a.sufficient ? -1 : 1;
     return Math.abs(b.r || 0) - Math.abs(a.r || 0);
   });
 }
 
 /**
- * Journal Tag Impact Analysis (within-person Welch's t & Cohen's d)
- * Compares NEXT-DAY outcome (e.g. HRV, RHR, Sleep Efficiency, Recovery) on days
- * after tag = present vs tag = absent. Requires n >= 3 in each group.
+ * Within-person Journal Tag Impact Analysis (Welch's t, Cohen's d, Benjamini-Hochberg FDR q).
+ * Enforces consecutive calendar days and n >= 3 per group.
  */
 export function computeJournalImpacts(dailySeries) {
   if (!dailySeries || dailySeries.length < 7) return [];
   const outcomes = [
-    { key: 'hrvRmssdMs', labelTr: 'HRV (ms)', labelEn: 'HRV (ms)', unit: 'ms', higherIsBetter: true },
-    { key: 'restingHr', labelTr: 'İstirahat KAH', labelEn: 'Resting HR', unit: 'bpm', higherIsBetter: false },
+    { key: 'hrvRmssdMs', labelTr: 'HRV', labelEn: 'HRV', unit: 'ms', higherIsBetter: true },
+    { key: 'restingHr', labelTr: 'Dinlenme Nabzı', labelEn: 'Resting HR', unit: 'bpm', higherIsBetter: false },
     { key: 'sleepMin', labelTr: 'Uyku Süresi', labelEn: 'Sleep Duration', unit: 'dk', higherIsBetter: true },
     { key: 'sleepEfficiencyPct', labelTr: 'Uyku Verimliliği', labelEn: 'Sleep Efficiency', unit: '%', higherIsBetter: true }
   ];
@@ -287,8 +283,7 @@ export function computeJournalImpacts(dailySeries) {
       for (let i = 0; i < dailySeries.length - 1; i++) {
         const d = dailySeries[i];
         const next = dailySeries[i + 1];
-        const diffDays = Math.round((new Date(next.date) - new Date(d.date)) / 86400000);
-        if (diffDays !== 1) continue;
+        if (diffCalendarDays(d.date, next.date) !== 1) continue;
         const val = next[out.key];
         if (!Number.isFinite(val)) continue;
         if (d.journalTags?.includes(tag.id)) withTag.push(val);
@@ -329,5 +324,10 @@ export function computeJournalImpacts(dailySeries) {
       });
     }
   }
-  return applyBenjaminiHochberg(results).sort((a, b) => Math.abs(b.cohenD) - Math.abs(a.cohenD));
+  return applyBenjaminiHochberg(results).sort((a, b) => {
+    const aSig = a.q != null && a.q < 0.05 ? 2 : (a.p != null && a.p < 0.05 ? 1 : 0);
+    const bSig = b.q != null && b.q < 0.05 ? 2 : (b.p != null && b.p < 0.05 ? 1 : 0);
+    if (aSig !== bSig) return bSig - aSig;
+    return Math.abs(b.cohenD) - Math.abs(a.cohenD);
+  });
 }

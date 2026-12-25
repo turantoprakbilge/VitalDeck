@@ -28,8 +28,10 @@ function hasRecords(ds) {
     ds.sleepSessions?.length ||
     ds.workouts?.length ||
     ds.hrvSamples?.length ||
+    ds.skinTempDeltas?.length ||
     ds.heartRateSamples?.length ||
-    ds.journal?.length
+    ds.journal?.length ||
+    ds.meals?.length
   );
 }
 

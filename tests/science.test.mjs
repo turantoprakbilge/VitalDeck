@@ -20,7 +20,11 @@ import {
   computePeriodComparison,
   computeStreaksAndRecords,
   computeResilienceQuadrant,
-  computeIntradayArousal
+  computeIntradayArousal,
+  computeStrengthVolumeLoad,
+  computeCycleSummary,
+  classifyBloodPressure,
+  computeHealthMonitor
 } from '../src/lib/science.js';
 import { pearsonCorrelation, spearmanCorrelation, studentTTwoTailedP, computeCorrelationInsights, computeJournalImpacts } from '../src/lib/insights.js';
 import { parseImportedHealthFile, exportDatasetToCsv } from '../src/lib/importers.js';
@@ -108,6 +112,7 @@ test('Sleep Regularity Index (Phillips 2017) equals 100 for identical nightly sc
 
 test('Pearson, Spearman and Student-t p-values work accurately and suppress n < 7', () => {
   assert.equal(pearsonCorrelation([1, 2, 3, 4, 5], [2, 4, 6, 8, 10]).r, null);
+  assert.equal(pearsonCorrelation([6.4, 6.4, 6.4, 6.4, 6.4, 6.4, 6.4, 6.4], [55, 56, 55, 57, 56, 55, 56, 55]).r, null);
   const pos = pearsonCorrelation([1, 2, 3, 4, 5, 6, 7, 8], [2, 4, 6, 8, 10, 12, 14, 16]);
   assert.equal(pos.r, 1);
   assert.equal(pos.p, 0);
@@ -169,7 +174,7 @@ test('AI Coach context suppresses statistically non-significant correlations and
   assert.equal(ctx.significantCorrelations.length, 1);
   assert.equal(ctx.significantCorrelations[0].id, 'real');
   const reply = await askScientificCoach({ settings: { lang: 'en', aiProvider: 'local' }, question: 'How am I?', context: ctx });
-  assert.equal(reply.provider, 'local-evidence-engine');
+  assert.equal(reply.provider, 'local-engine');
   assert.ok(reply.text.includes('78/100') && reply.text.includes('Real'));
 });
 
@@ -221,4 +226,112 @@ test('Oppo Watch X3 real-world dataset WITHOUT HRV or sleep stages computes Reco
   // CRITICAL: Without sleep stages / awake intervals, efficiency MUST be null (never fabricated 100%!)
   assert.equal(latest.sleepEfficiencyPct, null);
   assert.equal(latest.sleep.nsfFlags.efficiencyOk, null);
+});
+
+test('Trailing post-wake awake stage does not inflate WASO or awakening count', () => {
+  const start = new Date('2026-12-20T23:00:00Z');
+  const t = (m) => new Date(start.getTime() + m * 60000).toISOString();
+  const s = analyzeSleepSession({
+    startTime: t(0),
+    endTime: t(480),
+    stages: [
+      { startTime: t(0), endTime: t(10), stage: 'awake' },
+      { startTime: t(10), endTime: t(450), stage: 'light' },
+      { startTime: t(450), endTime: t(480), stage: 'awake_in_bed' }
+    ]
+  }, 7.5);
+  assert.equal(s.solMin, 10);
+  assert.equal(s.awakeMin, 0);
+  assert.equal(s.trailingAwakeMin, 30);
+  assert.equal(s.awakenings, 0);
+});
+
+test('Strength volume load, Cycle tracking, BP classification & Health Monitor', () => {
+  const vol = computeStrengthVolumeLoad([
+    { name: 'Squat', sets: 4, reps: 5, weightKg: 100 },
+    { name: 'Row', sets: 3, reps: 10, weightKg: 60 }
+  ]);
+  assert.equal(vol.totalSets, 7);
+  assert.equal(vol.totalVolumeKg, 3800);
+  assert.equal(classifyBloodPressure(118, 76).labelEn, 'Normal');
+  assert.equal(classifyBloodPressure(135, 85).labelEn, 'High Stage 1');
+  const cyc = computeCycleSummary([
+    { date: '2026-11-20', cycleStart: true, tempDevC: -0.1 },
+    { date: '2026-12-18', cycleStart: true, tempDevC: -0.2 },
+    { date: '2026-12-24', cycleStart: false, tempDevC: 0.3 }
+  ]);
+  assert.equal(cyc.estimatedLengthDays, 28);
+  assert.equal(cyc.cycleDay, 7);
+  const hm = computeHealthMonitor({ restingHr: 54, zRhr: 0.2, baselines: { rhr: 53 } });
+  assert.equal(hm.length, 5);
+  assert.equal(hm[0].status, 'ok');
+});
+
+test('Intraday arousal keeps full 24h span when downsampling >180 points', () => {
+  const pts = [];
+  for (let m = 0; m < 1440; m += 5) {
+    const h = String(Math.floor(m / 60)).padStart(2, '0');
+    const mm = String(m % 60).padStart(2, '0');
+    pts.push({ time: `2026-12-20T${h}:${mm}:00`, bpm: m < 400 ? 52 : (m === 1080 ? 155 : 70) });
+  }
+  const arousal = computeIntradayArousal(pts, '2026-12-20', 55);
+  assert.equal(arousal.points.length, 180);
+  assert.equal(arousal.sampleCount, 288);
+  assert.ok(new Date(arousal.points[0].time).getHours() === 0);
+  assert.ok(new Date(arousal.points[arousal.points.length - 1].time).getHours() === 23);
+  assert.equal(arousal.maxBpm, 155);
+});
+
+test('WHOOP CSV & Oura JSON importers parse cleanly including sleep stages', () => {
+  const whoopCsv = [
+    'Cycle start time,Recovery score %,Resting heart rate (bpm),Heart rate variability (ms),Asleep duration (min),Deep (SWS) duration (min),REM duration (min),Light sleep duration (min)',
+    '2026-12-20 00:10:00,82,53,71,440,85,105,250'
+  ].join('\n');
+  const wr = parseImportedHealthFile('physiological_cycles.csv', whoopCsv);
+  assert.equal(wr.format, 'whoop-csv');
+  assert.equal(wr.dataset.dailyMetrics[0].restingHr, 53);
+  assert.equal(wr.dataset.dailyMetrics[0].hrvRmssdMs, 71);
+  assert.equal(wr.dataset.sleepSessions.length, 1);
+  assert.ok(wr.dataset.sleepSessions[0].stages.length >= 3);
+
+  const ouraJson = JSON.stringify({
+    daily_activity: [{ day: '2026-12-21', steps: 9800, active_calories: 420 }],
+    daily_readiness: [{ day: '2026-12-21', temperature_deviation: 0.15 }],
+    sleep: [{
+      day: '2026-12-21',
+      bedtime_start: '2026-12-20T23:30:00+01:00',
+      bedtime_end: '2026-12-21T07:15:00+01:00',
+      deep_sleep_duration: 5400,
+      rem_sleep_duration: 6300,
+      light_sleep_duration: 14400,
+      awake_time: 900,
+      lowest_heart_rate: 51,
+      average_hrv: 68,
+      average_breath: 14.2
+    }]
+  });
+  const or = parseImportedHealthFile('oura-export.json', ouraJson);
+  assert.equal(or.format, 'oura-json');
+  assert.equal(or.dataset.dailyMetrics[0].steps, 9800);
+  assert.equal(or.dataset.dailyMetrics[0].restingHr, 51);
+  assert.equal(or.dataset.sleepSessions[0].stages.length, 5);
+});
+
+test('Calendar gaps break streaks properly', () => {
+  const sr = computeStreaksAndRecords([
+    { date: '2026-12-10', sleepMin: 460, steps: 9000, journalTags: ['magnesium'] },
+    { date: '2026-12-15', sleepMin: 460, steps: 9000, journalTags: ['magnesium'] }
+  ], { stepsGoal: 8500 });
+  assert.equal(sr.streaks.sleepStreak, 1);
+  assert.equal(sr.streaks.stepsStreak, 1);
+  assert.equal(sr.streaks.journalStreak, 1);
+});
+
+test('Local AI briefing contains zero paper names, author citations, or DOIs', async () => {
+  const demo = buildAcademicDemoDataset();
+  const series = buildDailySeries(demo, { age: 29, sex: 'male', targetSleepHours: 7.5 });
+  const ctx = buildTelemetryContext({ latest: series[series.length - 1], recentDays: series, sleepDebt: { debtMinutes: 90, nightsSampled: 14 }, sri: { sri: 81 }, correlations: [], journalImpacts: [] });
+  const reply = await askScientificCoach({ settings: { lang: 'tr', aiProvider: 'local' }, question: 'Durumum nasıl?', context: ctx });
+  const forbidden = /(et al|doi:|Plews|Shaffer|Ginsberg|Watson|Ohayon|Van Dongen|Phillips|Roenneberg|Chinoy|Zambotti|Tanaka|Karvonen|Banister|Edwards|Foster|Gabbett|Impellizzeri|Uth|Mifflin|Kaminsky|Zaccaro|FRIEND)/i;
+  assert.ok(!forbidden.test(reply.text), `Unexpected paper/citation found in local briefing: ${reply.text}`);
 });

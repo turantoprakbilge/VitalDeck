@@ -1,11 +1,11 @@
 /**
- * Scientific AI Coach — strictly grounded in computed telemetry & verified citations.
- * Works zero-key via deterministic evidence briefing, OR connects to:
- *  - Local Toprak AI Server / Ollama / Antigravity gateway (OpenAI-compatible)
- *  - Google Gemini API (user-supplied key)
- *  - Custom OpenAI-compatible endpoint
+ * Evidence-Based AI Coach — strictly grounded in measured telemetry JSON.
+ * Works zero-key via deterministic summary, OR connects to:
+ *  - Local Toprak AI Server / Ollama (OpenAI-compatible)
+ *  - Google Gemini API (v1beta Interactions REST API)
+ *  - Any OpenAI-compatible endpoint
+ * STRICT RULE: Never output academic paper names, author/year citations, or DOIs in UI text!
  */
-import { CITATIONS } from './citations.js';
 import { buildProxyHeaders, readVaultSecret } from './secureVault.js';
 
 export function buildTelemetryContext({ latest, recentDays, sleepStats, sri, jetlag, sleepDebt, correlations, journalImpacts, hrMaxInfo }) {
@@ -23,9 +23,11 @@ export function buildTelemetryContext({ latest, recentDays, sleepStats, sri, jet
     resp: d.respiratoryRate,
     tempDevC: d.tempDevC,
     steps: d.steps,
-    trimp: d.totalTrimp,
+    workoutTrimp: d.workoutTrimp,
+    totalTrimp: d.totalTrimp,
     strain: d.dayStrain,
     acwr: d.acwr,
+    lastMealGapH: d.lastMealHoursBeforeBed,
     tags: d.journalTags
   }));
 
@@ -64,77 +66,77 @@ export function buildTelemetryContext({ latest, recentDays, sleepStats, sri, jet
     significantCorrelations: (correlations || [])
       .filter((c) => c.sufficient && Math.abs(c.r) >= 0.35 && (c.p == null || c.p < 0.05))
       .slice(0, 6),
-    journalEffects: (journalImpacts || []).slice(0, 5),
+    journalEffects: (journalImpacts || []).filter((j) => j.p != null && j.p < 0.05).slice(0, 5),
     last14Days: compactRecent
   };
 }
 
-/** Deterministic, zero-hallucination briefing when no external AI endpoint is configured */
+/** Zero-key deterministic daily summary — plain language, zero paper names */
 export function generateLocalScientificBriefing({ lang = 'tr', context, isDemo = false }) {
   const tr = lang === 'tr';
   const m = context?.latestMetrics;
   if (!m) {
     return tr
-      ? 'Henüz gerçek fizyolojik veri bağlı değil. Oppo Watch X3 / OHealth → Health Connect eşleştirmesini tamamla veya CSV/JSON içe aktar. Hiçbir metrik tahmin veya uydurma değer içermez.'
-      : 'No real physiological data connected yet. Connect Oppo Watch X3 / OHealth → Health Connect or import a CSV/JSON export. No metrics are fabricated.';
+      ? 'Henüz gerçek ölçüm verisi yok. Telefonunda Health Connect bağlantısını kur veya CSV/JSON dosyası içe aktar.'
+      : 'No real physiological data yet. Connect Health Connect on Android or import a CSV/JSON export.';
   }
 
   const lines = [];
   if (isDemo) {
-    lines.push(tr ? '⚠️ **SENTETİK DEMO MODU:** Aşağıdaki özet yalnızca örnek veri üzerindendir.' : '⚠️ **SYNTHETIC DEMO MODE:** This briefing reflects sample data only.');
+    lines.push(tr ? '**Not:** Örnek (demo) veri gösteriliyor.' : '**Note:** Showing synthetic demo data.');
   }
-  lines.push(tr ? `### Bilimsel Günlük Özet — ${context.latestDate}` : `### Evidence-Based Briefing — ${context.latestDate}`);
+  lines.push(tr ? `### Günlük Özet — ${context.latestDate}` : `### Daily Summary — ${context.latestDate}`);
 
   if (m.recoveryScore != null) {
     const zoneLabel = m.recoveryZone === 'green'
-      ? (tr ? 'Yüksek Toparlanma' : 'High Readiness')
+      ? (tr ? 'Yüksek hazırlık' : 'High readiness')
       : m.recoveryZone === 'yellow'
-        ? (tr ? 'Orta / Dengeli' : 'Moderate')
-        : (tr ? 'Düşük / Dikkat' : 'Low / Strain');
+        ? (tr ? 'Dengeli' : 'Moderate')
+        : (tr ? 'Düşük — dinlenmeye odaklan' : 'Low — prioritize rest');
     lines.push(
       tr
-        ? `- **Şeffaf Toparlanma İndeksi:** **${m.recoveryScore}/100** (${zoneLabel}). Bu skor ${m.recoveryComponents.length} bazal bileşenin z-skor ağırlıklı özetidir; klinik tanı değildir.`
-        : `- **Transparent Recovery Index:** **${m.recoveryScore}/100** (${zoneLabel}), weighted across ${m.recoveryComponents.length} baseline z-score domains (not a clinical diagnosis).`
+        ? `- **Toparlanma:** **${m.recoveryScore}/100** (${zoneLabel}) — ${m.recoveryComponents.length} temel sinyalin kişisel bazala göre ağırlıklı özeti.`
+        : `- **Recovery:** **${m.recoveryScore}/100** (${zoneLabel}) — weighted across ${m.recoveryComponents.length} personal baseline signals.`
     );
   } else {
     lines.push(
       tr
-        ? '- **Toparlanma İndeksi:** Yetersiz veri — en az 2 fizyolojik alanın bazal çizgisi (min 5 gün) gerekiyor.'
-        : '- **Recovery Index:** Insufficient data — at least 2 physiological domains with ≥5 baseline days are required.'
+        ? '- **Toparlanma:** Yetersiz veri — en az 2 ölçüm alanında 5 günlük bazal geçmiş gerekiyor.'
+        : '- **Recovery:** Insufficient data — requires at least 2 domains with ≥5 baseline days.'
     );
   }
 
   if (m.hrvRmssdMs != null) {
     lines.push(
       tr
-        ? `- **Otonom Denge (HRV):** RMSSD **${m.hrvRmssdMs} ms** (lnRMSSD ${m.lnRmssd}${m.zHrv != null ? `, bazala göre ${m.zHrv >= 0 ? '+' : ''}${m.zHrv} SD` : ''}). ${CITATIONS.plews2013.short} 7 günlük ortalama ve SWC bandı (±0.5 SD) günlük gürültüyü filtreler.`
-        : `- **Autonomic Tone (HRV):** RMSSD **${m.hrvRmssdMs} ms** (lnRMSSD ${m.lnRmssd}${m.zHrv != null ? `, ${m.zHrv >= 0 ? '+' : ''}${m.zHrv} SD vs baseline` : ''}). Per ${CITATIONS.plews2013.short}, 7-day rolling averages + SWC (±0.5 SD) filter day-to-day noise.`
+        ? `- **HRV (Otonom Denge):** **${m.hrvRmssdMs} ms**${m.zHrv != null ? ` (bazala göre ${m.zHrv >= 0 ? '+' : ''}${m.zHrv} SD)` : ''}. Tek günlük oynamalar yerine 7 günlük ortalamayı takip etmek daha güvenilirdir.`
+        : `- **HRV (Autonomic Tone):** **${m.hrvRmssdMs} ms**${m.zHrv != null ? ` (${m.zHrv >= 0 ? '+' : ''}${m.zHrv} SD vs baseline)` : ''}. Track the 7-day rolling trend rather than single-day swings.`
     );
   }
 
   if (m.sleepMin != null) {
     const hrs = (m.sleepMin / 60).toFixed(1);
-    const meetsAasm = m.sleepMin >= 420;
+    const meetsTarget = m.sleepMin >= 420;
     lines.push(
       tr
-        ? `- **Uyku:** **${hrs} sa** (${meetsAasm ? 'AASM ≥7 sa eşiğini karşılıyor' : 'AASM ≥7 sa eşiğinin altında'}) · Verimlilik: ${m.sleepEfficiencyPct != null ? `%${m.sleepEfficiencyPct}` : 'veri yok'}. (${CITATIONS.watson2015.short}; ${CITATIONS.ohayon2017.short}). Tüketici optik evre sınıflandırması PSG değildir (${CITATIONS.chinoy2021.short}).`
-        : `- **Sleep:** **${hrs} h** (${meetsAasm ? 'meets AASM ≥7 h' : 'below AASM ≥7 h'}) · Efficiency: ${m.sleepEfficiencyPct != null ? `${m.sleepEfficiencyPct}%` : 'N/A'}. (${CITATIONS.watson2015.short}; ${CITATIONS.ohayon2017.short}). Optical wearable staging has error margins vs. PSG (${CITATIONS.chinoy2021.short}).`
+        ? `- **Uyku:** **${hrs} sa** (${meetsTarget ? '7 sa yetişkin hedefinin üzerinde' : '7 sa hedefinin altında'})${m.sleepEfficiencyPct != null ? ` · Verimlilik: %${m.sleepEfficiencyPct}` : ''}. Giyilebilir cihaz evre tahminleri eğilim takibi içindir.`
+        : `- **Sleep:** **${hrs} h** (${meetsTarget ? 'meets 7 h target' : 'below 7 h target'})${m.sleepEfficiencyPct != null ? ` · Efficiency: ${m.sleepEfficiencyPct}%` : ''}. Wearable sleep stages are best used for trends.`
     );
   }
 
-  if (context.sleepDebt14d) {
+  if (context.sleepDebt14d && context.sleepDebt14d.debtMinutes > 0) {
     lines.push(
       tr
-        ? `- **14 Günlük Uyku Borcu:** **${(context.sleepDebt14d.debtMinutes / 60).toFixed(1)} sa** (${context.sleepDebt14d.nightsSampled} gece ölçüldü; ${CITATIONS.vandongen2003.short}).`
-        : `- **14-Day Sleep Debt:** **${(context.sleepDebt14d.debtMinutes / 60).toFixed(1)} h** (${context.sleepDebt14d.nightsSampled} nights; ${CITATIONS.vandongen2003.short}).`
+        ? `- **14 Günlük Uyku Borcu:** **${(context.sleepDebt14d.debtMinutes / 60).toFixed(1)} sa** (${context.sleepDebt14d.nightsSampled} gece).`
+        : `- **14-Day Sleep Debt:** **${(context.sleepDebt14d.debtMinutes / 60).toFixed(1)} h** (${context.sleepDebt14d.nightsSampled} nights).`
     );
   }
 
   if (context.sleepRegularityIndex) {
     lines.push(
       tr
-        ? `- **Uyku Düzenlilik İndeksi (SRI):** **${context.sleepRegularityIndex.sri}** / 100 (${CITATIONS.phillips2017.short}).`
-        : `- **Sleep Regularity Index (SRI):** **${context.sleepRegularityIndex.sri}** / 100 (${CITATIONS.phillips2017.short}).`
+        ? `- **Uyku Düzenliliği:** **${context.sleepRegularityIndex.sri}/100** (${context.sleepRegularityIndex.sri >= 75 ? 'düzenli' : context.sleepRegularityIndex.sri >= 55 ? 'orta' : 'düzensiz'}).`
+        : `- **Sleep Regularity:** **${context.sleepRegularityIndex.sri}/100** (${context.sleepRegularityIndex.sri >= 75 ? 'regular' : context.sleepRegularityIndex.sri >= 55 ? 'moderate' : 'irregular'}).`
     );
   }
 
@@ -142,8 +144,8 @@ export function generateLocalScientificBriefing({ lang = 'tr', context, isDemo =
     const flags = m.anomalyFlags.map((f) => (tr ? f.tr : f.en)).join(', ');
     lines.push(
       tr
-        ? `- **Çoklu Sinyal Sapma Uyarısı:** Eşzamanlı sapmalar tespit edildi (${flags}). Yoğun antrenmanı erteleyip dinlenme ve sıvı takibini değerlendir; bu klinik teşhis değildir.`
-        : `- **Multi-Signal Deviation Notice:** Concurrent deviations detected (${flags}). Consider prioritizing rest/hydration; this is not a medical diagnosis.`
+        ? `- **Dikkat:** Birden fazla temel sinyalde eşzamanlı sapma var (${flags}). Bugün dinlenme ve sıvı alımını önceliklendirebilirsin.`
+        : `- **Notice:** Concurrent deviations detected (${flags}). Consider prioritizing rest and hydration today.`
     );
   }
 
@@ -151,8 +153,8 @@ export function generateLocalScientificBriefing({ lang = 'tr', context, isDemo =
     const top = context.significantCorrelations[0];
     lines.push(
       tr
-        ? `- **Öne Çıkan İstatistiksel İlişki:** ${top.labelTr} → Pearson \`r = ${top.r}\` (n=${top.n}, p=${top.p}). *Korelasyon nedensellik anlamına gelmez.*`
-        : `- **Strongest Observed Association:** ${top.labelEn} → Pearson \`r = ${top.r}\` (n=${top.n}, p=${top.p}). *Correlation does not imply causation.*`
+        ? `- **Öne Çıkan İlişki:** ${top.labelTr} (\`r = ${top.r}\`, n=${top.n}). *İlişki tek başına nedensellik göstermez.*`
+        : `- **Notable Pattern:** ${top.labelEn} (\`r = ${top.r}\`, n=${top.n}). *Association does not prove causation.*`
     );
   }
 
@@ -161,18 +163,18 @@ export function generateLocalScientificBriefing({ lang = 'tr', context, isDemo =
 
 function buildSystemPrompt(lang, isDemo) {
   return lang === 'tr'
-    ? `Sen VitalDeck bilimsel fizyoloji asistanısın. KESİN KURALLAR:
-1. Yalnızca sana JSON olarak verilen gerçek ölçümlere dayan; ASLA sayı, korelasyon veya DOI uydurma.
-2. Veri eksikse (null) açıkça "ölçüm yok / OHealth aktarmadı" de.
-3. Korelasyonu nedensellik olarak sunma; n ve p değerlerini an.
-4. Klinik tanı koyma; giyilebilir optik PPG/uyku evrelerinin PSG karşısındaki hata payını gerektiğinde hatırlat (Chinoy et al., 2021; Shaffer & Ginsberg, 2017; Plews et al., 2013; Ohayon et al., 2017; Impellizzeri et al., 2020).
-5. Yanıtlarını öz, yapılandırılmış ve Türkçe ver.${isDemo ? '\n6. ŞU ANKİ VERİ SENTETİK DEMO VERİSİDİR — bunu mutlaka belirt.' : ''}`
-    : `You are VitalDeck's evidence-based physiology assistant. STRICT RULES:
-1. Rely ONLY on the provided JSON telemetry; NEVER fabricate numbers, correlations, or DOIs.
-2. If a field is null, explicitly state data is unavailable / not exported.
-3. Never confuse correlation with causation; cite sample size n and p-value.
-4. Do not diagnose medical conditions; note optical PPG/sleep-staging error margins vs. PSG when relevant (Chinoy et al., 2021; Shaffer & Ginsberg, 2017; Plews et al., 2013; Ohayon et al., 2017; Impellizzeri et al., 2020).
-5. Keep answers concise, structured, and in English.${isDemo ? '\n6. CURRENT DATA IS SYNTHETIC DEMO DATA — state this clearly.' : ''}`;
+    ? `Sen VitalDeck fizyoloji asistanısın. KURALLAR:
+1. Yalnızca JSON olarak verilen gerçek ölçümlere dayan; asla sayı veya ilişki uydurma.
+2. Veri eksikse (null) açıkça ölçüm olmadığını söyle.
+3. Korelasyonu nedensellik olarak sunma; örneklem sayısını (n) belirt.
+4. Klinik tanı koyma; sade, anlaşılır ve eyleme dönük Türkçe yaz.
+5. Yanıtlarında makale, yazar, dergi adı veya DOI ASLA yazma.${isDemo ? '\n6. Bu veriler örnek demo verisidir — kısaca belirt.' : ''}`
+    : `You are VitalDeck's physiology assistant. RULES:
+1. Rely ONLY on the provided JSON telemetry; never invent numbers or patterns.
+2. Explicitly say when a metric is missing (null).
+3. Never confuse correlation with causation; note sample size (n).
+4. Do not diagnose medical conditions; keep guidance concise, plain, and actionable.
+5. NEVER mention paper titles, author names, years, journals, or DOIs.${isDemo ? '\n6. Note briefly that current data is synthetic demo data.' : ''}`;
 }
 
 export async function askScientificCoach({ settings, question, context, isDemo = false, signal = undefined, timeoutMs = 45000 }) {
@@ -182,7 +184,7 @@ export async function askScientificCoach({ settings, question, context, isDemo =
   if (provider === 'local') {
     return {
       text: generateLocalScientificBriefing({ lang, context, isDemo }),
-      provider: 'local-evidence-engine'
+      provider: 'local-engine'
     };
   }
 
@@ -201,18 +203,21 @@ export async function askScientificCoach({ settings, question, context, isDemo =
     if (provider === 'gemini') {
       const key = readVaultSecret('vd_ai_api_key', settings.aiApiKey).trim();
       if (!key) throw new Error(lang === 'tr' ? 'Gemini API anahtarı girilmedi.' : 'Gemini API key missing.');
-      const model = settings.aiModel?.replace(/^gemini\//, '') || 'gemini-helium';
-      const resp = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+      const model = (settings.geminiModel || 'gemini-4-hydrogen').replace(/^gemini\//, '');
+      const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key,
+          'Api-Revision': '2026-05-20'
+        },
         signal: controller.signal,
         body: JSON.stringify({
           model,
           system_instruction: sys,
           input: userContent,
-          stream: false,
           store: false,
-          generation_config: { temperature: 0.2 }
+          generation_config: { max_output_tokens: 900 }
         })
       });
       if (!resp.ok) {
@@ -230,7 +235,6 @@ export async function askScientificCoach({ settings, question, context, isDemo =
       return { text: text || '(Boş yanıt)', provider: `gemini/${model}` };
     }
 
-    // OpenAI-compatible (including Tailscale Toprak AI Server at https://toprak.tail4c4803.ts.net:8443/v1)
     const baseUrl = String(settings.aiBaseUrl || 'https://toprak.tail4c4803.ts.net:8443/v1').replace(/\/+$/, '');
     const token = readVaultSecret('vd_ai_api_key', settings.aiApiKey).trim();
     const resp = await fetch(`${baseUrl}/chat/completions`, {
@@ -239,7 +243,6 @@ export async function askScientificCoach({ settings, question, context, isDemo =
       signal: controller.signal,
       body: JSON.stringify({
         model: settings.aiModel || 'gemini/gemini-helium',
-        temperature: 0.2,
         messages: [
           { role: 'system', content: sys },
           { role: 'user', content: userContent }
@@ -255,7 +258,7 @@ export async function askScientificCoach({ settings, question, context, isDemo =
     return { text: text || '(Boş yanıt)', provider: settings.aiModel || 'openai-compat' };
   } catch (e) {
     if (controller.signal.aborted && !signal?.aborted) {
-      throw new Error(lang === 'tr' ? `AI yanıtı ${Math.round(timeoutMs / 1000)}sn içinde zaman aşımına uğradı.` : `AI request timed out after ${Math.round(timeoutMs / 1000)}s.`);
+      throw new Error(lang === 'tr' ? `Yanıt ${Math.round(timeoutMs / 1000)}sn içinde zaman aşımına uğradı.` : `Request timed out after ${Math.round(timeoutMs / 1000)}s.`);
     }
     throw e;
   } finally {
