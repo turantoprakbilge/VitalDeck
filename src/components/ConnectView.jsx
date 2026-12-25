@@ -6,8 +6,11 @@ import {
 import {
   isAndroidNative, isElectronDesktop, getHealthConnectStatus,
   requestHealthConnectPermissions, openHealthConnectSettings, openOHealthApp,
-  syncFromHealthConnect, pushDatasetToDesktop, fetchGoogleFitLegacyData, checkVitalDeckUpdate
+  syncFromHealthConnect, pushDatasetToDesktop, fetchGoogleFitLegacyData
 } from '../lib/connectors.js';
+import {
+  APP_VERSION, checkAllUpdates, applyWebOtaUpdate, installApkUpdate, resetOtaBundle
+} from '../lib/otaUpdater.js';
 import { parseImportedHealthFile, exportDatasetToCsv } from '../lib/importers.js';
 import { localDateKey } from '../lib/schema.js';
 import { isHardwareVault, readVaultSecret, writeVaultSecret } from '../lib/secureVault.js';
@@ -55,12 +58,12 @@ export function ConnectView({
   const [busy, setBusy] = useState(false);
   const [syncServer, setSyncServer] = useState(null);
   const [googleToken, setGoogleToken] = useState('');
-  const [updateInfo, setUpdateInfo] = useState(null);
+  const [otaState, setOtaState] = useState(null);
 
   useEffect(() => {
     if (android) getHealthConnectStatus().then(setHcStatus).catch(() => {});
     if (desktop) window.vitalDeckDesktop.getSyncInfo().then(setSyncServer).catch(() => {});
-    checkVitalDeckUpdate('1.2.0').then(setUpdateInfo).catch(() => {});
+    checkAllUpdates().then(setOtaState).catch(() => {});
   }, [android, desktop]);
 
   const runAction = async (fn, okText) => {
@@ -353,14 +356,71 @@ export function ConnectView({
             <button type="button" onClick={onClearData} className="vd-btn text-xs text-[var(--vd-rose-text)] border-rose-500/35">
               <Trash2 size={14} /> {tr ? 'Tüm Veriyi Sil' : 'Clear Data'}
             </button>
-            {updateInfo?.hasUpdate && (
-              <a href={updateInfo.apkUrl || updateInfo.releaseUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[var(--vd-accent)] underline ml-auto">
-                v{updateInfo.latestVersion} →
-              </a>
-            )}
           </div>
         </section>
       </div>
+
+      {/* Hybrid OTA Updates Card */}
+      <section className="vd-card p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold">{tr ? 'Güncellemeler & Canlı OTA' : 'Updates & Live OTA'}</h2>
+            <p className="text-xs text-[var(--vd-ink-muted)] tabular-nums">
+              {tr ? 'Kurulu APK:' : 'Installed APK:'} <strong>v{otaState?.installed?.versionName || APP_VERSION}</strong>
+              {' · '}
+              {tr ? 'Web paketi:' : 'Web bundle:'} <strong>v{otaState?.installed?.webVersion || APP_VERSION}</strong>
+              {otaState?.installed?.isOtaActive ? (tr ? ' (Canlı OTA)' : ' (Live OTA)') : ''}
+            </p>
+          </div>
+          <span className={`vd-pill ${otaState?.decision?.action && otaState.decision.action !== 'up-to-date' ? 'bg-[var(--vd-accent-soft)] text-[var(--vd-accent)]' : 'vd-ok'}`}>
+            {otaState?.decision?.action === 'web-ota'
+              ? (tr ? `OTA v${otaState.decision.version} Hazır` : `OTA v${otaState.decision.version}`)
+              : otaState?.decision?.action === 'apk-required' || otaState?.decision?.action === 'apk-optional'
+                ? (tr ? `APK v${otaState.decision.version} Hazır` : `APK v${otaState.decision.version}`)
+                : (tr ? 'Güncel' : 'Up to date')}
+          </span>
+        </div>
+        <p className="text-xs text-[var(--vd-ink-muted)]">
+          {tr
+            ? 'Arayüz/analiz güncellemeleri APK kurmadan SHA-256 doğrulamalı canlı OTA ile iner; native eklenti değişiklikleri tek tık APK kurulumu olarak sunulur.'
+            : 'UI/logic updates deliver via SHA-256 verified live OTA without reinstalling APK; native changes offer one-tap APK install.'}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => runAction(async () => { const s = await checkAllUpdates(); setOtaState(s); return s; }, (s) => (s.decision.action === 'up-to-date' ? (tr ? 'Uygulama güncel.' : 'Already up to date.') : `${tr ? 'Yeni sürüm bulundu:' : 'Update found:'} v${s.decision.version}`))}
+            className="vd-btn text-xs"
+          >
+            <RefreshCw size={14} className={busy ? 'animate-spin' : ''} /> {tr ? 'Güncelleme Kontrol Et' : 'Check Updates'}
+          </button>
+          {otaState?.decision?.action === 'web-ota' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runAction(() => applyWebOtaUpdate(otaState.decision, true), tr ? 'Canlı OTA uygulandı.' : 'Live OTA applied.')}
+              className="vd-btn-primary text-xs"
+            >
+              {tr ? `OTA v${otaState.decision.version} Uygula` : `Apply OTA v${otaState.decision.version}`}
+            </button>
+          )}
+          {(otaState?.decision?.action === 'apk-required' || otaState?.decision?.action === 'apk-optional' || otaState?.decision?.apkAlsoNewer) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runAction(() => installApkUpdate({ apkUrl: otaState.decision.apkUrl, apkSha256: otaState.decision.apkSha256, releaseUrl: otaState.decision.releaseUrl, version: otaState.decision.apkVersion || otaState.decision.version }), tr ? 'APK indiriliyor / açılıyor.' : 'APK installer opened.')}
+              className="vd-btn-primary text-xs"
+            >
+              <Download size={14} /> {tr ? `APK v${otaState.decision.apkVersion || otaState.decision.version} İndir` : `Download APK`}
+            </button>
+          )}
+          {android && otaState?.installed?.isOtaActive && (
+            <button type="button" disabled={busy} onClick={() => runAction(() => resetOtaBundle(), tr ? 'Varsayılan pakete dönüldü.' : 'Reverted to bundled web assets.')} className="vd-btn text-xs">
+              {tr ? 'Varsayılan Pakete Dön' : 'Reset OTA Bundle'}
+            </button>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

@@ -30,6 +30,7 @@ import { pearsonCorrelation, spearmanCorrelation, studentTTwoTailedP, computeCor
 import { parseImportedHealthFile, exportDatasetToCsv } from '../src/lib/importers.js';
 import { buildTelemetryContext, askScientificCoach } from '../src/lib/aiCoach.js';
 import { buildAcademicDemoDataset } from '../src/lib/demoData.js';
+import { compareSemver, decideUpdateAction } from '../src/lib/otaUpdater.js';
 
 test('Tanaka (2001) HRmax and measured override', () => {
   assert.equal(computeHrMax(30).value, 187); // 208 - 21
@@ -334,4 +335,35 @@ test('Local AI briefing contains zero paper names, author citations, or DOIs', a
   const reply = await askScientificCoach({ settings: { lang: 'tr', aiProvider: 'local' }, question: 'Durumum nasıl?', context: ctx });
   const forbidden = /(et al|doi:|Plews|Shaffer|Ginsberg|Watson|Ohayon|Van Dongen|Phillips|Roenneberg|Chinoy|Zambotti|Tanaka|Karvonen|Banister|Edwards|Foster|Gabbett|Impellizzeri|Uth|Mifflin|Kaminsky|Zaccaro|FRIEND)/i;
   assert.ok(!forbidden.test(reply.text), `Unexpected paper/citation found in local briefing: ${reply.text}`);
+});
+
+test('Hybrid OTA semver compare and update routing enforce SHA-256 & minNativeVersionCode', () => {
+  assert.equal(compareSemver('1.3.0', '1.2.9'), 1);
+  assert.equal(compareSemver('v1.3.0', '1.3.0'), 0);
+  const validSha = 'a'.repeat(64);
+  const webDec = decideUpdateAction({
+    currentWebVersion: '1.3.0',
+    nativeVersionCode: 10300,
+    apkInfo: { version: '1.3.0', versionCode: 10300 },
+    webOtaInfo: { webVersion: '1.3.1', webBundleUrl: 'https://github.com/x/y.zip', webBundleSha256: validSha, minNativeVersionCode: 10300 }
+  });
+  assert.equal(webDec.action, 'web-ota');
+
+  // Missing SHA-256 MUST NOT permit Web OTA
+  const noSha = decideUpdateAction({
+    currentWebVersion: '1.3.0',
+    nativeVersionCode: 10300,
+    apkInfo: { version: '1.3.0', versionCode: 10300 },
+    webOtaInfo: { webVersion: '1.3.1', webBundleUrl: 'https://github.com/x/y.zip', webBundleSha256: 'bad' }
+  });
+  assert.equal(noSha.action, 'up-to-date');
+
+  // Higher minNativeVersionCode MUST route to APK update
+  const apkReq = decideUpdateAction({
+    currentWebVersion: '1.3.0',
+    nativeVersionCode: 10300,
+    apkInfo: { version: '1.4.0', versionCode: 10400, apkUrl: 'https://github.com/x/app.apk' },
+    webOtaInfo: { webVersion: '1.4.0', webBundleUrl: 'https://github.com/x/y.zip', webBundleSha256: validSha, minNativeVersionCode: 10400 }
+  });
+  assert.equal(apkReq.action, 'apk-required');
 });

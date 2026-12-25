@@ -20,6 +20,10 @@ import { computeCorrelationInsights, computeJournalImpacts } from './lib/insight
 import { buildTelemetryContext, generateLocalScientificBriefing } from './lib/aiCoach.js';
 import { buildAcademicDemoDataset } from './lib/demoData.js';
 import { isAndroidNative, isElectronDesktop, syncFromHealthConnect } from './lib/connectors.js';
+import {
+  APP_VERSION, notifyOtaBootHealthy, checkAllUpdates, applyWebOtaUpdate,
+  installApkUpdate, AppUpdaterNative
+} from './lib/otaUpdater.js';
 import { isHardwareVault, readVaultSecret } from './lib/secureVault.js';
 import { STRINGS } from './lib/i18n.js';
 
@@ -65,6 +69,7 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState(null); // { type: 'ok'|'err', msg: string }
   const [aiChat, setAiChat] = useState([]);
+  const [updateBanner, setUpdateBanner] = useState(null); // { decision, state: 'available'|'downloading'|'ready', pct }
   const clearedExplicitlyRef = useRef(false);
 
   const desktop = isElectronDesktop();
@@ -173,6 +178,63 @@ export default function App() {
     });
     return () => { subPromise.then((h) => h.remove()).catch(() => {}); };
   }, [android, settings.autoSyncOnResume, handleQuickSync]);
+
+  // Hybrid OTA: confirm healthy boot (disarms crash rollback) + silent update check
+  useEffect(() => {
+    let active = true;
+    notifyOtaBootHealthy();
+    let progSub = null;
+    if (android && AppUpdaterNative.addListener) {
+      progSub = AppUpdaterNative.addListener('otaProgress', (ev) => {
+        if (!active) return;
+        setUpdateBanner((cur) => cur ? { ...cur, state: 'downloading', pct: ev?.percent ?? 0 } : cur);
+      });
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await checkAllUpdates();
+        if (!active) return;
+        if (res.installed?.lastRollbackVersion) {
+          showToast('err', settings.lang === 'tr' ? `OTA v${res.installed.lastRollbackVersion} başlatılamadı; güvenli sürüme dönüldü.` : `OTA v${res.installed.lastRollbackVersion} rolled back safely.`);
+        }
+        const dec = res.decision;
+        if (dec.action === 'web-ota') {
+          setUpdateBanner({ decision: dec, state: 'available', pct: 0 });
+        } else if (dec.action === 'apk-required' || dec.action === 'apk-optional') {
+          setUpdateBanner({ decision: dec, state: 'available', pct: 0 });
+        }
+      } catch {}
+    }, 2500);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      if (progSub) progSub.then((h) => h.remove()).catch(() => {});
+    };
+  }, [android, settings.lang, showToast]);
+
+  const handleApplyBannerUpdate = useCallback(async () => {
+    if (!updateBanner?.decision) return;
+    const dec = updateBanner.decision;
+    setUpdateBanner((cur) => ({ ...cur, state: 'downloading', pct: 5 }));
+    try {
+      if (dec.action === 'web-ota') {
+        await applyWebOtaUpdate(dec, true);
+        showToast('ok', settings.lang === 'tr' ? `v${dec.version} uygulandı.` : `v${dec.version} applied.`);
+        setUpdateBanner(null);
+      } else {
+        const r = await installApkUpdate(dec);
+        if (r?.status === 'NEEDS_PERMISSION') {
+          showToast('err', settings.lang === 'tr' ? 'APK kurulumu için izin verip tekrar dokun.' : 'Allow unknown-app installs, then tap again.');
+          setUpdateBanner((cur) => cur ? { ...cur, state: 'available', pct: 0 } : null);
+        } else {
+          setUpdateBanner(null);
+        }
+      }
+    } catch (e) {
+      showToast('err', e?.message || (settings.lang === 'tr' ? 'Güncelleme başarısız.' : 'Update failed.'));
+      setUpdateBanner((cur) => cur ? { ...cur, state: 'available', pct: 0 } : null);
+    }
+  }, [updateBanner, settings.lang, showToast]);
 
   const activeDataset = settings.demoMode && demoDataset ? demoDataset : realDataset;
   const setActiveDataset = settings.demoMode ? setDemoDataset : setRealDataset;
@@ -405,6 +467,32 @@ export default function App() {
         </div>
       )}
 
+      {updateBanner && (
+        <div className="border-b border-[var(--vd-accent)]/30 bg-[var(--vd-accent-soft)] px-3 py-2">
+          <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-[var(--vd-accent)]">
+              {updateBanner.state === 'downloading'
+                ? (settings.lang === 'tr' ? `Güncelleme indiriliyor… %${updateBanner.pct}` : `Downloading update… ${updateBanner.pct}%`)
+                : updateBanner.decision.action === 'web-ota'
+                  ? (settings.lang === 'tr' ? `Hızlı OTA güncellemesi hazır: v${updateBanner.decision.version}` : `Live OTA update ready: v${updateBanner.decision.version}`)
+                  : (settings.lang === 'tr' ? `Yeni uygulama sürümü hazır: v${updateBanner.decision.version} (APK)` : `App update available: v${updateBanner.decision.version} (APK)`)}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {updateBanner.state !== 'downloading' && (
+                <button type="button" onClick={handleApplyBannerUpdate} className="vd-btn-primary min-h-[26px] py-0.5 px-3 text-xs">
+                  {updateBanner.decision.action === 'web-ota'
+                    ? (settings.lang === 'tr' ? 'Şimdi Güncelle' : 'Apply Now')
+                    : (settings.lang === 'tr' ? 'İndir & Kur' : 'Download & Install')}
+                </button>
+              )}
+              <button type="button" onClick={() => setUpdateBanner(null)} className="vd-btn min-h-[26px] py-0.5 px-2 text-xs" aria-label={settings.lang === 'tr' ? 'Gizle' : 'Dismiss'}>
+                <X size={12} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && (
         <div role={toast.type === 'err' ? 'alert' : 'status'} className={`mx-auto max-w-6xl w-full px-3 sm:px-5 pt-3`}>
           <div className={`rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-2 ${toast.type === 'err' ? 'vd-bad' : 'vd-ok'}`}>
@@ -509,6 +597,7 @@ export default function App() {
             onUpdateProfile={(p) => setProfile((pr) => ({ ...pr, ...p }))}
             onMergeDataset={handleMergeDataset} onClearData={handleClearData}
             onToggleDemo={() => setSettings((s) => ({ ...s, demoMode: !s.demoMode }))}
+            appVersion={APP_VERSION}
           />
         )}
       </main>

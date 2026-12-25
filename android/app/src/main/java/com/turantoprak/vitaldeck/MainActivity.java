@@ -21,14 +21,21 @@ public class MainActivity extends BridgeActivity {
             granted -> HealthConnectPlugin.Companion.onPermissionsResult(granted)
         );
         registerPlugin(HealthConnectPlugin.class);
+        registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
-        if (this.bridge != null && this.bridge.getWebView() != null) {
-            this.bridge.getWebView().addJavascriptInterface(new DeckSecureVault(this), "DeckSecureVault");
+
+        if (this.bridge != null) {
+            String otaPath = AppUpdaterPlugin.prepareStartupBundlePath(this);
+            if (otaPath != null) {
+                this.bridge.setServerBasePath(otaPath);
+            }
+            if (this.bridge.getWebView() != null) {
+                this.bridge.getWebView().addJavascriptInterface(new DeckSecureVault(this), "DeckSecureVault");
+            }
         }
         HealthConnectPlugin.Companion.attachLauncher(healthPermissionLauncher);
 
         // Enforce proper system-bar padding on Android 15/16 (targetSdk 36 edge-to-edge)
-        // so content never scrolls under the status bar or gesture nav bar!
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         View root = findViewById(android.R.id.content);
         if (root != null) {

@@ -1,0 +1,1 @@
+Release v1.3.0: Built-in Hybrid OTA Updater (Android): automatic SHA-256 verified Web Live Updates (zero-APK UI/logic updates with crash rollback), in-app one-tap signed APK updater via FileProvider, native GitHub fetch bypass for CORS, and GitHub Actions rolling Web OTA pipeline (ota-web-latest).

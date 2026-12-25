@@ -160,7 +160,7 @@ export async function fetchGoogleFitLegacyData(accessToken, days = 30) {
 }
 
 /** Check DeckApps Hub versions.json for APK updates */
-export async function checkVitalDeckUpdate(currentVersion = '1.2.0') {
+export async function checkVitalDeckUpdate(currentVersion = '1.3.0') {
   try {
     const resp = await fetch('https://turantoprakbilge.github.io/DeckApps/versions.json', { cache: 'no-store' });
     if (!resp.ok) return null;
