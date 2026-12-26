@@ -40,7 +40,7 @@ export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
       {
         id: 'light', startOff: 0, endOff: 1.5, start: at(0), end: at(1.5),
         label: tr ? 'Gün Işığı' : 'Morning Light', short: tr ? 'Işık' : 'Light',
-        color: '#f59e0b', icon: Sunrise,
+        color: '#f59e0b', activeBg: '#b45309', icon: Sunrise,
         tip: tr
           ? 'Uyanıştan sonraki ilk saat içinde 10–15 dk gün ışığı almak biyolojik saati ve akşam uyku sinyalini dengeler.'
           : '10–15 min of daylight in the first hour after waking anchors your circadian clock and evening melatonin timing.'
@@ -48,7 +48,7 @@ export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
       {
         id: 'focus', startOff: 1.5, endOff: 5.5, start: at(1.5), end: at(5.5),
         label: tr ? 'Odak Penceresi' : 'Focus Window', short: tr ? 'Odak' : 'Focus',
-        color: '#38bdf8', icon: Brain,
+        color: '#38bdf8', activeBg: '#0369a1', icon: Brain,
         tip: tr
           ? 'Uyanıklık düzeyinin yüksek olduğu bu aralık zor ve derin odak gerektiren işler için uygundur.'
           : 'Alertness typically peaks here — ideal for deep, demanding mental work.'
@@ -56,7 +56,7 @@ export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
       {
         id: 'caffeine', startOff: 5.5, endOff: cutoffEnd, start: at(5.5), end: at(cutoffEnd),
         label: tr ? 'Kafein Sınırı' : 'Caffeine Cutoff', short: tr ? 'Kafein' : 'Cutoff',
-        color: '#f97316', icon: Coffee,
+        color: '#f97316', activeBg: '#c2410c', icon: Coffee,
         tip: tr
           ? `Derin uykuyu korumak için son kafeini ${fmtHour(at(cutoffEnd))} civarında kesmek yararlıdır.`
           : `Stop caffeine around ${fmtHour(at(cutoffEnd))} to help protect slow-wave sleep depth.`
@@ -64,7 +64,7 @@ export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
       {
         id: 'train', startOff: cutoffEnd, endOff: windStart, start: at(cutoffEnd), end: at(windStart),
         label: tr ? 'Antrenman Penceresi' : 'Training Window', short: tr ? 'Efor' : 'Train',
-        color: '#10b981', icon: Dumbbell,
+        color: '#10b981', activeBg: '#047857', icon: Dumbbell,
         tip: tr
           ? 'Vücut sıcaklığı ve kas koordinasyonu genellikle öğleden sonra/erken akşam zirve yapar.'
           : 'Body temperature and coordination typically peak in the afternoon/early evening.'
@@ -72,7 +72,7 @@ export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
       {
         id: 'wind', startOff: windStart, endOff: bedOffset, start: at(windStart), end: at(bedOffset),
         label: tr ? 'Geceye Hazırlık' : 'Wind-Down', short: tr ? 'Sakin' : 'Calm',
-        color: '#818cf8', icon: Moon,
+        color: '#818cf8', activeBg: '#4f46e5', icon: Moon,
         tip: tr
           ? 'Işıkları kıs, ağır öğünlerden kaçın ve birkaç dakika yavaş nefes egzersizi yap.'
           : 'Dim lights, avoid heavy meals, and try a few minutes of slow-paced breathing.'
@@ -80,7 +80,7 @@ export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
       {
         id: 'sleep', startOff: bedOffset, endOff: 24, start: at(bedOffset), end: at(0),
         label: tr ? 'Hedef Uyku' : 'Sleep Window', short: tr ? 'Uyku' : 'Sleep',
-        color: '#4f46e5', icon: BedDouble,
+        color: '#4f46e5', activeBg: '#4338ca', icon: BedDouble,
         tip: tr
           ? `Planlanan yatış: ${sleepPlanner?.performBedtime || fmtHour(bedH)} · Uyanış: ${sleepPlanner?.targetWakeTime || fmtHour(wakeH)}.`
           : `Target bedtime: ${sleepPlanner?.performBedtime || fmtHour(bedH)} · Wake: ${sleepPlanner?.targetWakeTime || fmtHour(wakeH)}.`
@@ -131,7 +131,7 @@ export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
               aria-selected={isSelected}
               onClick={() => setUserPickedId(ph.id)}
               className={`vd-circ-seg${isSelected ? ' is-active' : ''}`}
-              style={{ flex: `${span} 0 0%`, '--ph-c': ph.color }}
+              style={{ flex: `${span} 0 0%`, '--ph-c': ph.color, '--ph-active': ph.activeBg }}
               title={`${ph.label} (${fmtHour(ph.start)}–${fmtHour(ph.end)})`}
             >
               <span className="vd-circ-seg-lbl">{ph.short}</span>
@@ -147,9 +147,9 @@ export function CircadianRibbon({ lang = 'tr', sleepPlanner, chronotype }) {
         {ticks.map((lbl, idx) => <span key={idx}>{lbl}</span>)}
       </div>
 
-      <div className="vd-well p-3 flex items-start gap-3">
-        <span className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: active.color }}>
-          <ActiveIcon size={15} color="#ffffff" />
+      <div key={active.id} className="vd-subview-enter vd-well p-3 flex items-start gap-3">
+        <span className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0 transition-colors duration-200" style={{ backgroundColor: active.activeBg }}>
+          <ActiveIcon size={15} color="#ffffff" aria-hidden="true" />
         </span>
         <div className="min-w-0">
           <div className="text-xs font-semibold text-[var(--vd-ink)]">

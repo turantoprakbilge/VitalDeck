@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Plus, Trash2 } from 'lucide-react';
 import { localDateKey, MEAL_TAGS } from '../lib/schema.js';
+import { AnimatedCollapse, CustomSelect, useAnimatedDialog, useSlidingIndicator } from './MotionPrimitives.jsx';
 
 /**
  * Native <dialog> modal for manual entries:
@@ -9,7 +10,10 @@ import { localDateKey, MEAL_TAGS } from '../lib/schema.js';
 export function ManualEntryModal({ open, onClose, lang, defaultDate, onSaveEntry }) {
   const tr = lang === 'tr';
   const ref = useRef(null);
+  const kindGroupRef = useRef(null);
+  const hydGroupRef = useRef(null);
   const [kind, setKind] = useState('workout');
+  const kindIndicator = useSlidingIndicator(kindGroupRef, `${kind}-${lang}-${open}`, '[aria-pressed="true"]');
   const [date, setDate] = useState(defaultDate || localDateKey(new Date()));
 
   // Workout
@@ -39,6 +43,7 @@ export function ManualEntryModal({ open, onClose, lang, defaultDate, onSaveEntry
   // Hydration
   const [hydrationMl, setHydrationMl] = useState('250');
   const [hydrationMode, setHydrationMode] = useState('add'); // 'add' | 'set'
+  const hydIndicator = useSlidingIndicator(hydGroupRef, `${hydrationMode}-${kind}-${lang}-${open}`, '[aria-pressed="true"]');
 
   // Meal
   const [mealTime, setMealTime] = useState('19:30');
@@ -47,31 +52,7 @@ export function ManualEntryModal({ open, onClose, lang, defaultDate, onSaveEntry
 
   useEffect(() => { if (defaultDate) setDate(defaultDate); }, [defaultDate]);
 
-  useEffect(() => {
-    const dlg = ref.current;
-    if (!dlg) return;
-    if (open && !dlg.open) dlg.showModal();
-    if (!open && dlg.open) dlg.close();
-  }, [open]);
-
-  // Light-dismiss fallback for browsers without native closedby support
-  useEffect(() => {
-    const dlg = ref.current;
-    if (!dlg || 'closedBy' in HTMLDialogElement.prototype) return undefined;
-    const isOutside = (e) => {
-      const r = dlg.getBoundingClientRect();
-      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    };
-    let pressedOut = false;
-    const onDown = (e) => { pressedOut = isOutside(e); };
-    const onUp = (e) => { if (pressedOut && isOutside(e)) dlg.close(); };
-    dlg.addEventListener('pointerdown', onDown);
-    dlg.addEventListener('pointerup', onUp);
-    return () => {
-      dlg.removeEventListener('pointerdown', onDown);
-      dlg.removeEventListener('pointerup', onUp);
-    };
-  }, []);
+  const requestClose = useAnimatedDialog(ref, open, onClose);
 
   const addExercise = () => setExercises((prev) => [...prev, { name: '', sets: 3, reps: 10, weightKg: 40 }]);
   const updateExercise = (idx, patch) => setExercises((prev) => prev.map((ex, i) => (i === idx ? { ...ex, ...patch } : ex)));
@@ -137,29 +118,50 @@ export function ManualEntryModal({ open, onClose, lang, defaultDate, onSaveEntry
       const hrvSamples = hrvMs ? [{ time: `${date}T05:00:00`, rmssdMs: Number(hrvMs), source: origin }] : [];
       onSaveEntry({ dailyMetrics: [row], hrvSamples });
     }
-    onClose();
+    requestClose();
   };
+
+  const workoutTypeOptions = [
+    { value: 'running', label: tr ? 'Koşu' : 'Running' },
+    { value: 'strength', label: tr ? 'Güç / Ağırlık' : 'Strength' },
+    { value: 'cycling', label: tr ? 'Bisiklet' : 'Cycling' },
+    { value: 'walking', label: tr ? 'Yürüyüş' : 'Walking' },
+    { value: 'hiit', label: 'HIIT' },
+    { value: 'swimming', label: tr ? 'Yüzme' : 'Swimming' },
+    { value: 'yoga', label: tr ? 'Yoga / Mobilite' : 'Yoga / Mobility' }
+  ];
+
+  const mealTagOptions = MEAL_TAGS.map((m) => ({ value: m.id, label: tr ? m.tr : m.en }));
 
   return (
     <dialog
       ref={ref}
       closedby="any"
       aria-labelledby="manual-entry-title"
-      onClose={onClose}
       className="vd-dialog w-[min(94vw,520px)] rounded-2xl border border-[var(--vd-border-strong)] bg-[var(--vd-surface)] p-0 text-[var(--vd-ink)] shadow-2xl overflow-y-auto"
     >
       <form onSubmit={submit} className="p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between border-b border-[var(--vd-border)] pb-3">
-          <h1 id="manual-entry-title" className="text-lg font-semibold flex items-center gap-2">
-            <Plus size={18} className="text-[var(--vd-accent)]" />
+          <h2 id="manual-entry-title" tabIndex={-1} autoFocus className="text-lg font-semibold flex items-center gap-2 focus:outline-none">
+            <Plus size={18} className="text-[var(--vd-accent)]" aria-hidden="true" />
             {tr ? 'Yeni Kayıt Ekle' : 'Add Entry'}
-          </h1>
-          <button type="button" onClick={onClose} className="vd-btn-icon" aria-label={tr ? 'Kapat' : 'Close'}>
-            <X size={16} />
+          </h2>
+          <button type="button" onClick={requestClose} className="vd-btn-icon" aria-label={tr ? 'Kapat' : 'Close'}>
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="grid grid-cols-5 gap-1.5 text-xs">
+        <div ref={kindGroupRef} className="relative grid grid-cols-5 gap-1 p-1 rounded-xl border border-[var(--vd-border)] bg-[var(--vd-surface-2)] text-xs">
+          <span
+            aria-hidden="true"
+            className={`vd-tab-indicator${kindIndicator.visible ? ' is-visible' : ''}${kindIndicator.ready ? ' is-ready' : ''}`}
+            style={{
+              width: `${kindIndicator.w}px`,
+              height: `${kindIndicator.h}px`,
+              transform: `translate3d(${kindIndicator.x}px, ${kindIndicator.y}px, 0)`,
+              borderRadius: '8px'
+            }}
+          />
           {[
             { id: 'workout', tr: 'Egzersiz', en: 'Workout' },
             { id: 'sleep', tr: 'Uyku', en: 'Sleep' },
@@ -170,11 +172,12 @@ export function ManualEntryModal({ open, onClose, lang, defaultDate, onSaveEntry
             <button
               key={k.id}
               type="button"
+              aria-pressed={kind === k.id}
               onClick={() => setKind(k.id)}
-              className={`rounded-lg border py-2 px-1 font-medium transition-colors truncate ${
+              className={`relative z-10 rounded-lg py-1.5 px-1 font-medium transition-colors truncate active:scale-95 ${
                 kind === k.id
-                  ? 'border-[var(--vd-accent)] bg-[var(--vd-accent-soft)] text-[var(--vd-accent)] font-semibold'
-                  : 'border-[var(--vd-border)] bg-[var(--vd-surface-2)] text-[var(--vd-ink-2)] hover:bg-[var(--vd-surface-hover)]'
+                  ? 'text-[var(--vd-accent)] font-semibold'
+                  : 'text-[var(--vd-ink-2)] hover:text-[var(--vd-ink)]'
               }`}
             >
               {tr ? k.tr : k.en}
@@ -187,20 +190,20 @@ export function ManualEntryModal({ open, onClose, lang, defaultDate, onSaveEntry
           <input id="me-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} className="vd-input tabular-nums" />
         </div>
 
+        <div key={kind} className="vd-subview-enter">
         {kind === 'workout' && (
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="me-wtype" className="block text-xs font-medium text-[var(--vd-ink-muted)] mb-1">{tr ? 'Aktivite Türü' : 'Type'}</label>
-                <select id="me-wtype" value={wType} onChange={(e) => setWType(e.target.value)} className="vd-input">
-                  <option value="running">{tr ? 'Koşu' : 'Running'}</option>
-                  <option value="strength">{tr ? 'Güç / Ağırlık' : 'Strength'}</option>
-                  <option value="cycling">{tr ? 'Bisiklet' : 'Cycling'}</option>
-                  <option value="walking">{tr ? 'Yürüyüş' : 'Walking'}</option>
-                  <option value="hiit">HIIT</option>
-                  <option value="swimming">{tr ? 'Yüzme' : 'Swimming'}</option>
-                  <option value="yoga">Yoga / Mobilite</option>
-                </select>
+                <CustomSelect
+                  id="me-wtype"
+                  name="workoutType"
+                  ariaLabel={tr ? 'Aktivite Türü' : 'Workout Type'}
+                  value={wType}
+                  onChange={(val) => setWType(val)}
+                  options={workoutTypeOptions}
+                />
               </div>
               <div>
                 <label htmlFor="me-wtime" className="block text-xs font-medium text-[var(--vd-ink-muted)] mb-1">{tr ? 'Başlangıç' : 'Start Time'}</label>
@@ -226,25 +229,26 @@ export function ManualEntryModal({ open, onClose, lang, defaultDate, onSaveEntry
             <div>
               <label htmlFor="me-wtitle" className="block text-xs font-medium text-[var(--vd-ink-muted)] mb-1">{tr ? 'Başlık (ops.)' : 'Title (opt.)'}</label>
               <input id="me-wtitle" type="text" value={wTitle} onChange={(e) => setWTitle(e.target.value)} placeholder={tr ? 'Örn: Akşam koşusu' : 'e.g. Evening run'} className="vd-input" />
-            </div>
-
-            {wType === 'strength' && (
-              <div className="vd-well p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[var(--vd-ink-2)]">{tr ? 'Egzersiz Setleri (Hacim Yükü)' : 'Strength Sets (Volume Load)'}</span>
-                  <button type="button" onClick={addExercise} className="vd-btn text-xs py-1 px-2.5 min-h-[28px]">+ {tr ? 'Hareket' : 'Exercise'}</button>
-                </div>
-                {exercises.map((ex, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
-                    <input type="text" placeholder={tr ? 'Hareket' : 'Move'} value={ex.name} onChange={(e) => updateExercise(idx, { name: e.target.value })} className="vd-input col-span-5 text-xs min-h-[34px] px-2" />
-                    <input type="number" min="1" max="20" placeholder="Set" value={ex.sets} onChange={(e) => updateExercise(idx, { sets: e.target.value })} className="vd-input col-span-2 text-xs min-h-[34px] px-1.5 tabular-nums" aria-label="Sets" />
-                    <input type="number" min="1" max="100" placeholder="Tekr" value={ex.reps} onChange={(e) => updateExercise(idx, { reps: e.target.value })} className="vd-input col-span-2 text-xs min-h-[34px] px-1.5 tabular-nums" aria-label="Reps" />
-                    <input type="number" min="0" step="0.5" placeholder="kg" value={ex.weightKg} onChange={(e) => updateExercise(idx, { weightKg: e.target.value })} className="vd-input col-span-2 text-xs min-h-[34px] px-1.5 tabular-nums" aria-label="Weight kg" />
-                    <button type="button" onClick={() => removeExercise(idx)} className="col-span-1 flex justify-center text-[var(--vd-rose-text)]" aria-label="Sil"><Trash2 size={14} /></button>
+              <AnimatedCollapse show={wType === 'strength'} exitMs={210}>
+                <div className="pt-3">
+                  <div className="vd-well p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[var(--vd-ink-2)]">{tr ? 'Egzersiz Setleri (Hacim Yükü)' : 'Strength Sets (Volume Load)'}</span>
+                      <button type="button" onClick={addExercise} className="vd-btn text-xs py-1 px-2.5 min-h-[28px]">+ {tr ? 'Hareket' : 'Exercise'}</button>
+                    </div>
+                    {exercises.map((ex, idx) => (
+                      <div key={idx} className="vd-subview-enter grid grid-cols-12 gap-1.5 items-center">
+                        <input type="text" placeholder={tr ? 'Hareket' : 'Move'} value={ex.name} onChange={(e) => updateExercise(idx, { name: e.target.value })} className="vd-input col-span-5 text-xs min-h-[34px] px-2" />
+                        <input type="number" min="1" max="20" placeholder="Set" value={ex.sets} onChange={(e) => updateExercise(idx, { sets: e.target.value })} className="vd-input col-span-2 text-xs min-h-[34px] px-1.5 tabular-nums" aria-label="Sets" />
+                        <input type="number" min="1" max="100" placeholder="Tekr" value={ex.reps} onChange={(e) => updateExercise(idx, { reps: e.target.value })} className="vd-input col-span-2 text-xs min-h-[34px] px-1.5 tabular-nums" aria-label="Reps" />
+                        <input type="number" min="0" step="0.5" placeholder="kg" value={ex.weightKg} onChange={(e) => updateExercise(idx, { weightKg: e.target.value })} className="vd-input col-span-2 text-xs min-h-[34px] px-1.5 tabular-nums" aria-label="Weight kg" />
+                        <button type="button" onClick={() => removeExercise(idx)} className="col-span-1 flex justify-center text-[var(--vd-rose-text)] hover:opacity-80 active:scale-90 transition-transform" aria-label={tr ? 'Hareketi sil' : 'Remove exercise'}><Trash2 size={14} /></button>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
+                </div>
+              </AnimatedCollapse>
+            </div>
           </div>
         )}
 
@@ -263,11 +267,20 @@ export function ManualEntryModal({ open, onClose, lang, defaultDate, onSaveEntry
 
         {kind === 'hydration' && (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setHydrationMode('add')} className={`vd-btn text-xs ${hydrationMode === 'add' ? 'border-[var(--vd-accent)] bg-[var(--vd-accent-soft)] text-[var(--vd-accent)]' : ''}`}>
+            <div ref={hydGroupRef} className="vd-seg-group is-block" role="group" aria-label={tr ? 'Su kayıt modu' : 'Hydration mode'}>
+              <span
+                aria-hidden="true"
+                className={`vd-seg-indicator${hydIndicator.visible ? ' is-visible' : ''}${hydIndicator.ready ? ' is-ready' : ''}`}
+                style={{
+                  width: `${hydIndicator.w}px`,
+                  height: `${hydIndicator.h}px`,
+                  transform: `translate3d(${hydIndicator.x}px, ${hydIndicator.y}px, 0)`
+                }}
+              />
+              <button type="button" aria-pressed={hydrationMode === 'add'} onClick={() => setHydrationMode('add')} className="vd-seg-btn py-1.5">
                 {tr ? 'Mevcut Toplama Ekle' : 'Add to Total'}
               </button>
-              <button type="button" onClick={() => setHydrationMode('set')} className={`vd-btn text-xs ${hydrationMode === 'set' ? 'border-[var(--vd-accent)] bg-[var(--vd-accent-soft)] text-[var(--vd-accent)]' : ''}`}>
+              <button type="button" aria-pressed={hydrationMode === 'set'} onClick={() => setHydrationMode('set')} className="vd-seg-btn py-1.5">
                 {tr ? 'Günlük Toplamı Belirle' : 'Set Daily Total'}
               </button>
             </div>
@@ -286,9 +299,14 @@ export function ManualEntryModal({ open, onClose, lang, defaultDate, onSaveEntry
             </div>
             <div>
               <label htmlFor="me-mtag" className="block text-xs font-medium text-[var(--vd-ink-muted)] mb-1">{tr ? 'İçerik Türü' : 'Meal Type'}</label>
-              <select id="me-mtag" value={mealTag} onChange={(e) => setMealTag(e.target.value)} className="vd-input">
-                {MEAL_TAGS.map((m) => <option key={m.id} value={m.id}>{tr ? m.tr : m.en}</option>)}
-              </select>
+              <CustomSelect
+                id="me-mtag"
+                name="mealTag"
+                ariaLabel={tr ? 'İçerik Türü' : 'Meal Type'}
+                value={mealTag}
+                onChange={(val) => setMealTag(val)}
+                options={mealTagOptions}
+              />
             </div>
             <div className="col-span-2">
               <label htmlFor="me-mlabel" className="block text-xs font-medium text-[var(--vd-ink-muted)] mb-1">{tr ? 'Açıklama (ops.)' : 'Description (opt.)'}</label>
@@ -310,8 +328,10 @@ export function ManualEntryModal({ open, onClose, lang, defaultDate, onSaveEntry
           </div>
         )}
 
+        </div>
+
         <div className="flex justify-end gap-2 pt-3 border-t border-[var(--vd-border)]">
-          <button type="button" onClick={onClose} className="vd-btn">{tr ? 'İptal' : 'Cancel'}</button>
+          <button type="button" onClick={requestClose} className="vd-btn">{tr ? 'İptal' : 'Cancel'}</button>
           <button type="submit" className="vd-btn-primary">{tr ? 'Kaydet' : 'Save'}</button>
         </div>
       </form>

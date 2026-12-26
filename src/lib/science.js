@@ -835,6 +835,7 @@ export function buildDailySeries(dataset, profile) {
         labelEn: 'Sleep Quality',
         raw: `${d.sleepScore}/100`,
         baseline: `Hedef ${targetSleep} sa`,
+        baselineEn: `Target ${targetSleep} h`,
         z: null,
         score: d.sleepScore,
         baseWeight: 0.25
@@ -850,6 +851,7 @@ export function buildDailySeries(dataset, profile) {
         labelEn: 'Skin Temp & Breathing',
         raw: `${d.tempDevC != null ? `${d.tempDevC >= 0 ? '+' : ''}${d.tempDevC}°C` : '—'} · ${d.respiratoryRate != null ? `${d.respiratoryRate} rpm` : '—'}`,
         baseline: 'Kişisel bazal',
+        baselineEn: 'Personal baseline',
         z: d.zResp != null ? -d.zResp : null,
         score: Math.max(0, Math.round(penaltyScore)),
         baseWeight: 0.10

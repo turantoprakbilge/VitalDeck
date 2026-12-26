@@ -16,7 +16,7 @@ function renderInline(text, keyPrefix) {
     if (tok.startsWith('**')) {
       parts.push(<strong key={`${keyPrefix}-${idx++}`} className="font-semibold text-[var(--vd-ink)]">{tok.slice(2, -2)}</strong>);
     } else if (tok.startsWith('`')) {
-      parts.push(<code key={`${keyPrefix}-${idx++}`} className="rounded-md bg-[var(--vd-surface-2)] border border-[var(--vd-border)] px-1.5 py-0.5 font-mono text-[0.86em] text-[var(--vd-ink)]">{tok.slice(1, -1)}</code>);
+      parts.push(<code key={`${keyPrefix}-${idx++}`} className="rounded-md bg-[var(--vd-surface-2)] border border-[var(--vd-border)] px-1 py-0.5 font-mono text-[0.86em] text-[var(--vd-ink)]">{tok.slice(1, -1)}</code>);
     } else if (tok.startsWith('*')) {
       parts.push(<em key={`${keyPrefix}-${idx++}`} className="text-[var(--vd-ink-muted)]">{tok.slice(1, -1)}</em>);
     }

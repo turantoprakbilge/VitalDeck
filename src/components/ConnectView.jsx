@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Smartphone, Laptop, Upload, Download, RefreshCw, ShieldCheck, ExternalLink,
-  AlertTriangle, CheckCircle2, Trash2, Server, Globe, ShieldAlert, CalendarHeart
+  AlertTriangle, CheckCircle2, Trash2, Server, Globe, ShieldAlert, CalendarHeart, Check, X
 } from 'lucide-react';
 import {
   isAndroidNative, isElectronDesktop, getHealthConnectStatus,
@@ -14,6 +14,7 @@ import {
 import { parseImportedHealthFile, exportDatasetToCsv } from '../lib/importers.js';
 import { localDateKey } from '../lib/schema.js';
 import { isHardwareVault, readVaultSecret, writeVaultSecret } from '../lib/secureVault.js';
+import { AnimatedCollapse, CustomSelect } from './MotionPrimitives.jsx';
 
 const AUDIT_METRICS = [
   { key: 'sleepSessions', tr: 'Uyku Oturumları', en: 'Sleep Sessions' },
@@ -96,15 +97,16 @@ export function ConnectView({
         <p className="text-xs text-[var(--vd-ink-muted)] mt-0.5">{tr ? 'Tüm verilerin cihazında yerel olarak tutulur; reklam veya izleyici yoktur.' : 'All data stays locally on your device — zero ads or trackers.'}</p>
       </div>
 
-      {(statusMsg || errorMsg) && (
-        <div role={errorMsg ? 'alert' : 'status'} className={`rounded-2xl border p-3.5 text-xs flex items-center gap-2.5 ${errorMsg ? 'vd-bad' : 'vd-ok'}`}>
-          {errorMsg ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />}
-          <span className="font-medium">{errorMsg || statusMsg}</span>
-        </div>
-      )}
+      <div>
+        <AnimatedCollapse show={Boolean(statusMsg || errorMsg)} exitMs={210}>
+          <div role={errorMsg ? 'alert' : 'status'} className={`mb-4 rounded-2xl border p-3.5 text-xs flex items-center gap-2.5 ${errorMsg ? 'vd-bad' : 'vd-ok'}`}>
+            {errorMsg ? <AlertTriangle size={16} className="shrink-0" /> : <CheckCircle2 size={16} className="shrink-0" />}
+            <span className="font-medium">{errorMsg || statusMsg}</span>
+          </div>
+        </AnimatedCollapse>
 
-      {/* Health Connect Bridge */}
-      <section className="vd-card-hero p-5 sm:p-6 space-y-4">
+        {/* Health Connect Bridge */}
+        <section className="vd-card-hero p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-xl bg-[var(--vd-accent-soft)] flex items-center justify-center">
@@ -115,19 +117,29 @@ export function ConnectView({
               <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Oppo Watch X3 / Health Connect destekli tüm cihazlar' : 'Oppo Watch X3 & all Health Connect wearables'}</p>
             </div>
           </div>
-          <span className="vd-pill vd-ok tabular-nums">{activeCount}/{AUDIT_METRICS.length} {tr ? 'Aktif' : 'Active'}</span>
+          <span className={`vd-pill tabular-nums ${activeCount === 0 ? 'vd-muted' : activeCount < 6 ? 'vd-warn' : 'vd-ok'}`}>
+            {activeCount}/{AUDIT_METRICS.length} {tr ? 'Aktif' : 'Active'}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="sync-days" className="text-xs text-[var(--vd-ink-muted)] flex items-center gap-1.5">
-            {tr ? 'Aralık:' : 'Window:'}
-            <select id="sync-days" value={settings.syncDays || 90} onChange={(e) => onUpdateSettings({ syncDays: Number(e.target.value) })} className="vd-input w-auto min-h-[34px] py-1 text-xs">
-              <option value={30}>{tr ? '30 gün' : '30d'}</option>
-              <option value={90}>{tr ? '90 gün' : '90d'}</option>
-              <option value={180}>{tr ? '180 gün' : '180d'}</option>
-              <option value={365}>{tr ? '365 gün' : '365d'}</option>
-            </select>
-          </label>
+          <div className="text-xs text-[var(--vd-ink-muted)] flex items-center gap-1.5">
+            <label htmlFor="sync-days">{tr ? 'Aralık:' : 'Window:'}</label>
+            <CustomSelect
+              id="sync-days"
+              name="syncDays"
+              ariaLabel={tr ? 'Eşitleme aralığı' : 'Sync window'}
+              value={String(settings.syncDays || 90)}
+              onChange={(val) => onUpdateSettings({ syncDays: Number(val) })}
+              className="w-auto min-h-[34px] py-1 text-xs"
+              options={[
+                { value: '30', label: tr ? '30 gün' : '30d' },
+                { value: '90', label: tr ? '90 gün' : '90d' },
+                { value: '180', label: tr ? '180 gün' : '180d' },
+                { value: '365', label: tr ? '365 gün' : '365d' }
+              ]}
+            />
+          </div>
           {android ? (
             <>
               <button type="button" disabled={busy} onClick={() => runAction(async () => { await requestHealthConnectPermissions(); const s = await getHealthConnectStatus(); setHcStatus(s); return s; }, (s) => `${tr ? 'İzinler:' : 'Permissions:'} ${s.permissionsGranted}/${s.permissionsTotal}`)} className="vd-btn-primary text-xs">
@@ -146,11 +158,24 @@ export function ConnectView({
           )}
         </div>
         {android && hcStatus && (
-          <p className="text-xs text-[var(--vd-ink-muted)] tabular-nums">
-            SDK: {hcStatus.sdkStatus} · {tr ? 'İzin:' : 'Perms:'} {hcStatus.permissionsGranted}/{hcStatus.permissionsTotal} · {tr ? 'Geçmiş (>30g):' : 'History (>30d):'} {hcStatus.historyAvailable ? '✓' : '×'} · {tr ? 'Cilt ΔT:' : 'Skin ΔT:'} {hcStatus.skinTempAvailable ? '✓' : '×'}
+          <p className="text-xs text-[var(--vd-ink-muted)] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>SDK: {hcStatus.sdkStatus}</span>
+            <span>·</span>
+            <span>{tr ? 'İzin:' : 'Perms:'} {hcStatus.permissionsGranted}/{hcStatus.permissionsTotal}</span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1">
+              {tr ? 'Geçmiş (>30g):' : 'History (>30d):'}
+              {hcStatus.historyAvailable ? <Check size={12} className="text-[var(--vd-green-text)]" aria-label="Yes" /> : <X size={12} className="text-[var(--vd-ink-muted)]" aria-label="No" />}
+            </span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1">
+              {tr ? 'Cilt ΔT:' : 'Skin ΔT:'}
+              {hcStatus.skinTempAvailable ? <Check size={12} className="text-[var(--vd-green-text)]" aria-label="Yes" /> : <X size={12} className="text-[var(--vd-ink-muted)]" aria-label="No" />}
+            </span>
           </p>
         )}
-      </section>
+        </section>
+      </div>
 
       {/* Sensor Audit Matrix */}
       <section className="vd-card p-5 space-y-3">
@@ -158,7 +183,7 @@ export function ConnectView({
           <h2 className="text-base font-semibold">{tr ? 'Sensör Veri Durumu' : 'Sensor Data Status'}</h2>
           <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Aktif = veri alındı · İzin Yok = izin verilmedi · Boş = saat/uygulama yazmadı.' : 'OK = synced · Denied = permission missing · Empty = source wrote no records.'}</p>
         </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-2 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {AUDIT_METRICS.map((m) => {
             const info = sourcesAudit[m.key];
             const dg = diags[m.key];
@@ -166,14 +191,21 @@ export function ConnectView({
             const denied = dg?.status === 'DENIED';
             const cnt = info?.count || dg?.count || 0;
             return (
-              <div key={m.key} className="vd-well p-3 flex items-center justify-between gap-2">
+              <div key={m.key} className="vd-well p-2.5 sm:p-3 flex items-start sm:items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold truncate">{tr ? m.tr : m.en}</div>
-                  <div className="text-[11px] text-[var(--vd-ink-muted)] truncate tabular-nums">
-                    {active ? `${cnt} ${tr ? 'kayıt' : 'pts'}` : (denied ? (tr ? 'İzin gerekli' : 'Needs perm') : (tr ? 'Veri yok' : 'Empty'))}
-                  </div>
+                  <div className="text-xs font-semibold leading-snug">{tr ? m.tr : m.en}</div>
+                  {active && (
+                    <div className="text-[11px] text-[var(--vd-ink-muted)] truncate tabular-nums mt-0.5">
+                      {cnt} {tr ? 'kayıt' : 'pts'}
+                    </div>
+                  )}
+                  {!active && denied && (
+                    <div className="text-[11px] text-[var(--vd-amber-text)] truncate mt-0.5">
+                      {tr ? 'İzin gerekli' : 'Needs perm'}
+                    </div>
+                  )}
                 </div>
-                <span className={`vd-pill text-[10px] ${active ? 'vd-ok' : denied ? 'vd-warn' : 'vd-muted'}`}>
+                <span className={`vd-pill shrink-0 text-[10px] ${active ? 'vd-ok' : denied ? 'vd-warn' : 'vd-muted'}`}>
                   {active ? (tr ? 'Aktif' : 'OK') : denied ? (tr ? 'İzin' : 'Denied') : (tr ? 'Boş' : 'Empty')}
                 </span>
               </div>
@@ -193,21 +225,23 @@ export function ConnectView({
             <button type="button" disabled={busy} onClick={() => runAction(async () => { const n = await window.vitalDeckDesktop.toggleSyncServer(!syncServer?.running); setSyncServer(n); return n; })} className="vd-btn-primary text-xs">
               {syncServer?.running ? (tr ? 'Sunucuyu Durdur' : 'Stop Server') : (tr ? 'Sunucuyu Başlat' : 'Start Server')}
             </button>
-            {syncServer?.running && (
-              <span className="vd-well px-3 py-2 text-xs font-mono select-all break-all">
-                {(syncServer.urls || []).join(' | ')} · TOKEN: <strong>{syncServer.token}</strong>
-              </span>
-            )}
+            <AnimatedCollapse show={Boolean(syncServer?.running)} exitMs={210}>
+              {syncServer && (
+                <span className="vd-well inline-block px-3 py-2 text-xs font-mono select-all break-all">
+                  {(syncServer.urls || []).join(' | ')} · TOKEN: <strong>{syncServer.token}</strong>
+                </span>
+              )}
+            </AnimatedCollapse>
           </div>
         ) : (
           <div className="grid gap-2.5 sm:grid-cols-3 items-end">
             <div className="sm:col-span-2">
               <label htmlFor="sync-url" className="block text-xs text-[var(--vd-ink-muted)] mb-1">{tr ? 'Masaüstü Adresi' : 'Desktop URL'}</label>
-              <input id="sync-url" type="url" value={settings.syncDesktopUrl} onChange={(e) => onUpdateSettings({ syncDesktopUrl: e.target.value })} placeholder="http://100.x.y.z:18421" className="vd-input" />
+              <input id="sync-url" type="url" autoComplete="off" spellCheck={false} value={settings.syncDesktopUrl} onChange={(e) => onUpdateSettings({ syncDesktopUrl: e.target.value })} placeholder="http://100.x.y.z:18421" className="vd-input" />
             </div>
             <div>
               <label htmlFor="sync-token" className="block text-xs text-[var(--vd-ink-muted)] mb-1">{tr ? 'Eşleştirme Kodu' : 'Pairing Token'}</label>
-              <input id="sync-token" type="text" value={settings.syncToken} onChange={(e) => onUpdateSettings({ syncToken: e.target.value })} placeholder="6 haneli kod" className="vd-input" />
+              <input id="sync-token" type="text" autoComplete="off" spellCheck={false} value={settings.syncToken} onChange={(e) => onUpdateSettings({ syncToken: e.target.value })} placeholder={tr ? '6 haneli kod…' : '6-digit code…'} className="vd-input tabular-nums" />
             </div>
             <button type="button" disabled={busy} onClick={() => runAction(() => pushDatasetToDesktop({ desktopUrl: settings.syncDesktopUrl, token: settings.syncToken, dataset }), (r) => `${r.receivedDays || 0} ${tr ? 'gün masaüstüne gönderildi!' : 'days pushed to desktop!'}`)} className="vd-btn-primary text-xs sm:col-span-3 w-fit">
               <Laptop size={14} /> {tr ? 'Tüm Veriyi Gönder' : 'Push Dataset'}
@@ -223,6 +257,7 @@ export function ConnectView({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              aria-pressed={Boolean(profile.restMode)}
               onClick={() => onUpdateProfile({ restMode: !profile.restMode })}
               className={`vd-btn text-xs ${profile.restMode ? 'border-[var(--vd-accent)] bg-[var(--vd-accent-soft)] text-[var(--vd-accent)]' : ''}`}
             >
@@ -230,6 +265,7 @@ export function ConnectView({
             </button>
             <button
               type="button"
+              aria-pressed={Boolean(profile.cycleTrackingEnabled)}
               onClick={() => onUpdateProfile({ cycleTrackingEnabled: !profile.cycleTrackingEnabled })}
               className={`vd-btn text-xs ${profile.cycleTrackingEnabled ? 'border-rose-500/50 bg-[var(--vd-rose-soft)] text-[var(--vd-rose-text)]' : ''}`}
             >
@@ -239,7 +275,20 @@ export function ConnectView({
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div><label htmlFor="pf-age" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Yaş' : 'Age'}</label><input id="pf-age" type="number" min={14} max={100} value={profile.age} onChange={(e) => onUpdateProfile({ age: safeNumChange(e.target.value, profile.age, { min: 14, max: 100 }) })} className="vd-input tabular-nums" /></div>
-          <div><label htmlFor="pf-sex" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Cinsiyet' : 'Sex'}</label><select id="pf-sex" value={profile.sex} onChange={(e) => onUpdateProfile({ sex: e.target.value })} className="vd-input"><option value="male">{tr ? 'Erkek' : 'Male'}</option><option value="female">{tr ? 'Kadın' : 'Female'}</option></select></div>
+          <div>
+            <label htmlFor="pf-sex" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Cinsiyet' : 'Sex'}</label>
+            <CustomSelect
+              id="pf-sex"
+              name="sex"
+              ariaLabel={tr ? 'Cinsiyet' : 'Sex'}
+              value={profile.sex}
+              onChange={(val) => onUpdateProfile({ sex: val })}
+              options={[
+                { value: 'male', label: tr ? 'Erkek' : 'Male' },
+                { value: 'female', label: tr ? 'Kadın' : 'Female' }
+              ]}
+            />
+          </div>
           <div><label htmlFor="pf-ht" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Boy (cm)' : 'Height (cm)'}</label><input id="pf-ht" type="number" value={profile.heightCm ?? ''} placeholder="180" onChange={(e) => onUpdateProfile({ heightCm: safeNumChange(e.target.value, null, { min: 120, max: 230, allowNull: true }) })} className="vd-input tabular-nums" /></div>
           <div><label htmlFor="pf-wt" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Kilo (kg)' : 'Weight (kg)'}</label><input id="pf-wt" type="number" step="0.1" value={profile.weightKg ?? ''} placeholder="76" onChange={(e) => onUpdateProfile({ weightKg: safeNumChange(e.target.value, null, { min: 30, max: 250, allowNull: true }) })} className="vd-input tabular-nums" /></div>
           <div><label htmlFor="pf-slp" className="block text-[var(--vd-ink-muted)] mb-1">{tr ? 'Uyku Hedefi (sa)' : 'Sleep Target (h)'}</label><input id="pf-slp" type="number" step="0.5" min={6} max={10} value={profile.targetSleepHours} onChange={(e) => onUpdateProfile({ targetSleepHours: safeNumChange(e.target.value, 7.5, { min: 6, max: 10 }) })} className="vd-input tabular-nums" /></div>
@@ -262,7 +311,7 @@ export function ConnectView({
               : 'Supports Oura Ring JSON/CSV, WHOOP CSV, OHealth CSV/JSON, Google Takeout Fit CSV, Health Connect JSON & VitalDeck backups.'}
           </p>
           <div className="flex flex-wrap gap-2">
-            <label className="vd-btn-primary text-xs cursor-pointer">
+            <label className="vd-btn-primary text-xs cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-[var(--vd-accent)] focus-within:outline-offset-2">
               <Upload size={14} /> {tr ? 'Dosya Seç (CSV / JSON)' : 'Import CSV / JSON'}
               <input
                 type="file"
@@ -287,12 +336,12 @@ export function ConnectView({
             <div className="flex flex-wrap gap-2">
               {desktop ? (
                 <>
-                  <input type="text" value={settings.googleClientId} onChange={(e) => onUpdateSettings({ googleClientId: e.target.value })} placeholder="Google OAuth Client ID" aria-label="Google Client ID" className="vd-input flex-1 min-w-[180px] text-xs" />
+                  <input type="text" autoComplete="off" spellCheck={false} value={settings.googleClientId} onChange={(e) => onUpdateSettings({ googleClientId: e.target.value })} placeholder="Google OAuth Client ID…" aria-label="Google Client ID" className="vd-input flex-1 min-w-[180px] text-xs" />
                   <button type="button" disabled={busy || !settings.googleClientId.trim()} onClick={() => runAction(async () => { const r = await window.vitalDeckDesktop.startGoogleOAuth(settings.googleClientId.trim()); const d = await fetchGoogleFitLegacyData(r.accessToken, 30); onMergeDataset(d); return d; }, (d) => `${d.dailyMetrics.length} ${tr ? 'gün alındı.' : 'days pulled.'}`)} className="vd-btn text-xs">OAuth</button>
                 </>
               ) : (
                 <>
-                  <input type="password" value={googleToken} onChange={(e) => setGoogleToken(e.target.value)} placeholder="OAuth Access Token" aria-label="Google OAuth Token" className="vd-input flex-1 min-w-[160px] text-xs" />
+                  <input type="password" autoComplete="off" spellCheck={false} value={googleToken} onChange={(e) => setGoogleToken(e.target.value)} placeholder="OAuth Access Token…" aria-label="Google OAuth Token" className="vd-input flex-1 min-w-[160px] text-xs" />
                   <button type="button" disabled={busy || !googleToken.trim()} onClick={() => runAction(async () => { const d = await fetchGoogleFitLegacyData(googleToken.trim(), 30); onMergeDataset(d); return d; }, (d) => `${d.dailyMetrics.length} ${tr ? 'gün alındı.' : 'days pulled.'}`)} className="vd-btn text-xs">{tr ? 'Çek' : 'Fetch'}</button>
                 </>
               )}
@@ -304,26 +353,36 @@ export function ConnectView({
           <h2 className="text-base font-semibold">{tr ? 'AI Koç Sağlayıcı & Veri Kontrolü' : 'AI Provider & Data Controls'}</h2>
           <div>
             <label htmlFor="ai-prov" className="block text-xs text-[var(--vd-ink-muted)] mb-1">{tr ? 'Sağlayıcı' : 'Provider'}</label>
-            <select id="ai-prov" value={settings.aiProvider} onChange={(e) => onUpdateSettings({ aiProvider: e.target.value })} className="vd-input text-xs">
-              <option value="local">{tr ? 'Yerel Özet Motoru (Anahtar Gerekmez)' : 'Local Summary Engine (No Key)'}</option>
-              <option value="toprak-ai">Toprak AI Server (Tailscale HTTPS)</option>
-              <option value="gemini">Google Gemini API</option>
-              <option value="openai">{tr ? 'OpenAI-Uyumlu Adres' : 'OpenAI-Compatible Endpoint'}</option>
-            </select>
+            <CustomSelect
+              id="ai-prov"
+              name="aiProvider"
+              ariaLabel={tr ? 'AI Koç Sağlayıcı' : 'AI Provider'}
+              value={settings.aiProvider}
+              onChange={(val) => onUpdateSettings({ aiProvider: val })}
+              className="text-xs"
+              options={[
+                { value: 'local', label: tr ? 'Yerel Özet Motoru (Anahtar Gerekmez)' : 'Local Summary Engine (No Key)' },
+                { value: 'toprak-ai', label: 'Toprak AI Server (Tailscale HTTPS)' },
+                { value: 'gemini', label: 'Google Gemini API' },
+                { value: 'openai', label: tr ? 'OpenAI-Uyumlu Adres' : 'OpenAI-Compatible Endpoint' }
+              ]}
+            />
           </div>
-          {settings.aiProvider !== 'local' && (
-            <div className="space-y-2.5">
-              {(settings.aiProvider === 'toprak-ai' || settings.aiProvider === 'openai') && (
-                <div>
+          <AnimatedCollapse show={settings.aiProvider !== 'local'} exitMs={210}>
+            <div className="pt-0.5">
+              <AnimatedCollapse show={settings.aiProvider === 'toprak-ai' || settings.aiProvider === 'openai'} exitMs={210}>
+                <div className="pb-2.5">
                   <label htmlFor="ai-url" className="block text-xs text-[var(--vd-ink-muted)] mb-1">API URL</label>
-                  <input id="ai-url" type="url" value={settings.aiBaseUrl} onChange={(e) => onUpdateSettings({ aiBaseUrl: e.target.value })} placeholder="https://.../v1" className="vd-input text-xs" />
+                  <input id="ai-url" type="url" autoComplete="off" spellCheck={false} value={settings.aiBaseUrl} onChange={(e) => onUpdateSettings({ aiBaseUrl: e.target.value })} placeholder="https://…/v1" className="vd-input text-xs" />
                 </div>
-              )}
-              <div>
+              </AnimatedCollapse>
+              <div className="pb-2.5">
                 <label htmlFor="ai-model" className="block text-xs text-[var(--vd-ink-muted)] mb-1">Model</label>
                 <input
                   id="ai-model"
                   type="text"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={settings.aiProvider === 'gemini' ? (settings.geminiModel || 'gemini-4-hydrogen') : settings.aiModel}
                   onChange={(e) => onUpdateSettings(settings.aiProvider === 'gemini' ? { geminiModel: e.target.value } : { aiModel: e.target.value })}
                   className="vd-input text-xs"
@@ -334,6 +393,8 @@ export function ConnectView({
                 <input
                   id="ai-key"
                   type="password"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={readVaultSecret('vd_ai_api_key', settings.aiApiKey)}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -348,12 +409,12 @@ export function ConnectView({
                 )}
               </div>
             </div>
-          )}
+          </AnimatedCollapse>
           <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--vd-border-faint)]">
             <button type="button" onClick={onToggleDemo} className="vd-btn text-xs">
               {settings.demoMode ? (tr ? 'Demoyu Kapat' : 'Close Demo') : (tr ? 'Örnek Demo Aç' : 'Demo Mode')}
             </button>
-            <button type="button" onClick={onClearData} className="vd-btn text-xs text-[var(--vd-rose-text)] border-rose-500/35">
+            <button type="button" onClick={onClearData} className="vd-btn text-xs text-[var(--vd-rose-text)] border-rose-500/35 hover:!bg-[var(--vd-rose-soft)] hover:!border-rose-500/60">
               <Trash2 size={14} /> {tr ? 'Tüm Veriyi Sil' : 'Clear Data'}
             </button>
           </div>

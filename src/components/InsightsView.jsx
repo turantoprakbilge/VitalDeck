@@ -1,8 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Send, FlaskConical, AlertCircle, Sparkles, Square, TrendingUp, TrendingDown, Minus, Utensils, Trash2 } from 'lucide-react';
 import { SafeMarkdown } from './SafeMarkdown.jsx';
+import { AnimatedCollapse, usePrefersReducedMotion, useSlidingIndicator } from './MotionPrimitives.jsx';
 import { askScientificCoach } from '../lib/aiCoach.js';
 import { MEAL_TAGS } from '../lib/schema.js';
+import { fmtNum, fmtPct, fmtUnit } from '../lib/format.js';
 
 function fmtP(val) {
   if (val == null) return '—';
@@ -20,6 +22,18 @@ export function InsightsView({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const abortRef = useRef(null);
+  const periodGroupRef = useRef(null);
+  const chatScrollRef = useRef(null);
+  const reduced = usePrefersReducedMotion();
+  const periodIndicator = useSlidingIndicator(periodGroupRef, `${periodMode}-${lang}`, '[aria-pressed="true"]');
+
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
+
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (!el || !chat.length) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduced ? 'auto' : 'smooth' });
+  }, [chat.length, busy, reduced]);
 
   const periodData = periodMode === '30d' ? period30 : period7;
   const mealTagLabel = (id) => {
@@ -76,27 +90,50 @@ export function InsightsView({
               {periodMode === '7d' ? (tr ? 'Son 7 gün vs önceki 7 gün' : 'Last 7 days vs prior 7 days') : (tr ? 'Son 30 gün vs önceki 30 gün' : 'Last 30 days vs prior 30 days')}
             </p>
           </div>
-          <div className="flex gap-1.5">
-            <button type="button" onClick={() => setPeriodMode('7d')} className={periodMode === '7d' ? 'vd-btn-primary text-xs min-h-[30px] py-1 px-3' : 'vd-btn text-xs min-h-[30px] py-1 px-3'}>7 {tr ? 'Gün' : 'Days'}</button>
-            <button type="button" onClick={() => setPeriodMode('30d')} className={periodMode === '30d' ? 'vd-btn-primary text-xs min-h-[30px] py-1 px-3' : 'vd-btn text-xs min-h-[30px] py-1 px-3'}>30 {tr ? 'Gün' : 'Days'}</button>
+          <div ref={periodGroupRef} className="vd-seg-group" role="group" aria-label={tr ? 'Dönem seçimi' : 'Period range'}>
+            <span
+              aria-hidden="true"
+              className={`vd-seg-indicator${periodIndicator.visible ? ' is-visible' : ''}${periodIndicator.ready ? ' is-ready' : ''}`}
+              style={{
+                width: `${periodIndicator.w}px`,
+                height: `${periodIndicator.h}px`,
+                transform: `translate3d(${periodIndicator.x}px, ${periodIndicator.y}px, 0)`
+              }}
+            />
+            <button type="button" aria-pressed={periodMode === '7d'} onClick={() => setPeriodMode('7d')} className="vd-seg-btn">7 {tr ? 'Gün' : 'Days'}</button>
+            <button type="button" aria-pressed={periodMode === '30d'} onClick={() => setPeriodMode('30d')} className="vd-seg-btn">30 {tr ? 'Gün' : 'Days'}</button>
           </div>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div key={periodMode} className="vd-subview-enter grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {(periodData || []).map((m) => {
             const good = m.delta == null || m.higherBetter == null ? null : (m.higherBetter ? m.delta > 0 : m.delta < 0);
+            const u = fmtUnit(m.unit, lang);
+            const fmtPVal = (v) => {
+              if (v == null) return '—';
+              if (m.unit === '%') return fmtPct(v, lang);
+              if (m.unit === '') return fmtNum(v, lang);
+              return `${v} ${u}`;
+            };
+            const fmtPDelta = (v) => {
+              const abs = Math.abs(v);
+              const sign = v > 0 ? '+' : '−';
+              if (m.unit === '%') return `${sign}${fmtPct(abs, lang)}`;
+              if (m.unit === '') return `${sign}${fmtNum(abs, lang)}`;
+              return `${sign}${abs} ${u}`;
+            };
             return (
-              <div key={m.key} className="vd-well p-3 space-y-1">
+              <div key={m.key} className="vd-well p-3.5 space-y-1">
                 <div className="text-xs text-[var(--vd-ink-muted)] truncate">{tr ? m.labelTr : m.labelEn}</div>
-                <div className="text-lg font-bold tabular-nums">{m.current != null ? `${m.current}${m.unit}` : '—'}</div>
+                <div className="text-lg font-bold tabular-nums">{fmtPVal(m.current)}</div>
                 {m.delta != null ? (
                   m.delta === 0 ? (
                     <div className="inline-flex items-center gap-1 text-xs font-medium tabular-nums text-[var(--vd-ink-muted)]">
-                      <Minus size={13} /> 0{m.unit}
+                      <Minus size={13} aria-hidden="true" /> {fmtPVal(0)}
                     </div>
                   ) : (
                     <div className={`inline-flex items-center gap-1 text-xs font-medium tabular-nums ${good === true ? 'text-[var(--vd-green-text)]' : good === false ? 'text-[var(--vd-rose-text)]' : 'text-[var(--vd-ink-muted)]'}`}>
-                      {m.delta > 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
-                      {m.delta > 0 ? `+${m.delta}` : m.delta}{m.unit}
+                      {m.delta > 0 ? <TrendingUp size={13} aria-hidden="true" /> : <TrendingDown size={13} aria-hidden="true" />}
+                      {fmtPDelta(m.delta)}
                     </div>
                   )
                 ) : (
@@ -138,19 +175,21 @@ export function InsightsView({
                     {!strong && !suggestive && <span className="vd-pill vd-muted text-[10px]">{tr ? 'Belirsiz' : 'Unclear'}</span>}
                   </div>
                   <div className={`text-xl font-bold tabular-nums ${valColor}`}>
-                    {imp.delta > 0 ? `+${imp.delta}` : imp.delta} {!tr && imp.unit === 'dk' ? 'min' : imp.unit}
+                    {imp.unit === '%'
+                      ? `${imp.delta > 0 ? '+' : imp.delta < 0 ? '−' : ''}${fmtPct(Math.abs(imp.delta), lang)}`
+                      : `${imp.delta > 0 ? '+' : imp.delta < 0 ? '−' : ''}${Math.abs(imp.delta)} ${fmtUnit(imp.unit, lang)}`}
                   </div>
                   <div className="h-1.5 rounded-full bg-[var(--vd-surface)] overflow-hidden">
                     <div
-                      className="h-full rounded-full"
+                      className="vd-bar-fill-clip rounded-full"
                       style={{
-                        width: `${Math.min(100, Math.abs(imp.cohenD) * 45)}%`,
+                        clipPath: `inset(0 ${((1 - Math.min(1, Math.abs(imp.cohenD) * 0.45)) * 100).toFixed(2)}% 0 0 round 999px)`,
                         backgroundColor: !strong && !suggestive ? 'var(--vd-ink-muted)' : (positive ? 'var(--vd-green)' : 'var(--vd-rose)')
                       }}
                     />
                   </div>
                   <div className="text-[11px] text-[var(--vd-ink-muted)] tabular-nums">
-                    Etki {imp.cohenD} · p={fmtP(imp.p)} · q={fmtP(imp.q)} · n={imp.nWith}/{imp.nWithout}
+                    {tr ? 'Etki' : 'd'} {imp.cohenD} · p={fmtP(imp.p)} · q={fmtP(imp.q)} · n={imp.nWith}/{imp.nWithout}
                   </div>
                 </div>
               );
@@ -198,7 +237,13 @@ export function InsightsView({
                         <span>{c.r != null ? c.r.toFixed(2) : '—'}</span>
                         {c.r != null && (
                           <span className="h-1.5 w-12 rounded-full bg-[var(--vd-surface-2)] overflow-hidden hidden sm:inline-block">
-                            <span className="block h-full" style={{ width: `${Math.abs(c.r) * 100}%`, backgroundColor: c.r >= 0 ? 'var(--vd-green)' : 'var(--vd-rose)' }} />
+                            <span
+                              className="vd-bar-fill-clip block rounded-full"
+                              style={{
+                                clipPath: `inset(0 ${((1 - Math.min(1, Math.abs(c.r))) * 100).toFixed(2)}% 0 0 round 999px)`,
+                                backgroundColor: c.r >= 0 ? 'var(--vd-green)' : 'var(--vd-rose)'
+                              }}
+                            />
                           </span>
                         )}
                       </div>
@@ -265,7 +310,15 @@ export function InsightsView({
             <h2 className="text-base font-semibold">{tr ? 'Kişisel Fizyoloji Koçu' : 'AI Physiology Coach'}</h2>
           </div>
           <span className="vd-pill vd-muted">
-            {settings.aiProvider === 'local' ? (tr ? 'Yerel Özet Motoru' : 'Local Engine') : (settings.aiProvider === 'gemini' ? `Gemini · ${settings.geminiModel || 'gemini-4-hydrogen'}` : `${settings.aiProvider} · ${settings.aiModel}`)}
+            {settings.aiProvider === 'local'
+              ? (tr ? 'Yerel Özet Motoru' : 'Local Engine')
+              : settings.aiProvider === 'gemini'
+                ? `Gemini · ${settings.geminiModel || 'gemini-4-hydrogen'}`
+                : settings.aiProvider === 'toprak-ai'
+                  ? `Toprak AI · ${settings.aiModel}`
+                  : settings.aiProvider === 'openai'
+                    ? `OpenAI · ${settings.aiModel}`
+                    : `${settings.aiProvider} · ${settings.aiModel}`}
           </span>
         </div>
 
@@ -277,33 +330,40 @@ export function InsightsView({
           ))}
         </div>
 
-        <div className="vd-well p-4 max-h-96 overflow-y-auto space-y-3">
+        <div ref={chatScrollRef} className="vd-well p-4 max-h-96 overflow-y-auto space-y-3">
           {!chat.length && (
             <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? 'Bir soru yaz veya hazır seçeneklerden birine tıkla. Koç yalnızca ölçülen verilerini yorumlar.' : 'Type a question or pick a preset above. Coach uses only your measured data.'}</p>
           )}
           {chat.map((msg, i) => (
-            <div key={i} className={`rounded-xl p-3.5 text-sm border ${msg.role === 'user' ? 'bg-[var(--vd-accent-soft)] border-[var(--vd-accent)]/30 ml-6' : 'bg-[var(--vd-surface)] border-[var(--vd-border)] mr-2'}`}>
+            <div key={i} className={`vd-msg-enter rounded-xl p-3.5 text-sm border ${msg.role === 'user' ? 'bg-[var(--vd-accent-soft)] border-[var(--vd-accent)]/30 ml-6' : 'bg-[var(--vd-surface)] border-[var(--vd-border)] mr-2'}`}>
               <div className="text-[11px] font-semibold text-[var(--vd-accent)] mb-1">
                 {msg.role === 'user' ? (tr ? 'Sen' : 'You') : (tr ? 'VitalDeck Koç' : 'VitalDeck Coach')}
               </div>
               <SafeMarkdown text={msg.text} />
             </div>
           ))}
-          {busy && <div className="text-xs font-medium text-[var(--vd-accent)]">{tr ? 'Yanıt hazırlanıyor...' : 'Analyzing...'}</div>}
+          <AnimatedCollapse show={busy} exitMs={210}>
+            <div className="pt-1 inline-flex items-center gap-2 text-xs font-medium text-[var(--vd-accent)]">
+              <span>{tr ? 'Yanıt hazırlanıyor' : 'Analyzing'}</span>
+              <span className="vd-typing-dots" aria-hidden="true"><span /><span /><span /></span>
+            </div>
+          </AnimatedCollapse>
         </div>
 
-        {err && (
-          <div role="alert" className="rounded-xl border border-rose-500/35 bg-[var(--vd-rose-soft)] p-3 flex items-center gap-2 text-xs text-[var(--vd-rose-text)]">
-            <AlertCircle size={15} className="shrink-0" /> {err}
-          </div>
-        )}
+        <div>
+          <AnimatedCollapse show={Boolean(err)} exitMs={210}>
+            <div role="alert" className="mb-3 rounded-xl border border-rose-500/35 bg-[var(--vd-rose-soft)] p-3 flex items-center gap-2 text-xs text-[var(--vd-rose-text)]">
+              <AlertCircle size={15} className="shrink-0" /> {err}
+            </div>
+          </AnimatedCollapse>
 
-        <form onSubmit={(e) => { e.preventDefault(); handleAsk(); }} className="flex gap-2">
+          <form onSubmit={(e) => { e.preventDefault(); handleAsk(); }} className="flex gap-2">
           <input
             type="text"
+            autoComplete="off"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder={tr ? 'Örn: Dünkü antrenman bugünkü nabzımı nasıl etkiledi?' : 'Ask about your recovery, sleep or workouts...'}
+            placeholder={tr ? 'Örn: Dünkü antrenman bugünkü nabzımı nasıl etkiledi?' : 'Ask about your recovery, sleep, or workouts…'}
             aria-label={tr ? 'Koça soru sor' : 'Ask coach'}
             className="vd-input flex-1"
           />
@@ -316,7 +376,8 @@ export function InsightsView({
               <Send size={15} />
             </button>
           )}
-        </form>
+          </form>
+        </div>
       </section>
     </div>
   );

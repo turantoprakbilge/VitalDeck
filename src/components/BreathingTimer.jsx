@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Wind, Play, Pause, RotateCcw } from 'lucide-react';
+import { Wind, Play, Pause, RotateCcw, X } from 'lucide-react';
+import { usePrefersReducedMotion } from './MotionPrimitives.jsx';
 
 const PROTOCOLS = [
   {
@@ -52,8 +53,9 @@ const PROTOCOLS = [
   }
 ];
 
-export function BreathingTimer({ lang = 'tr', active = true }) {
+export function BreathingTimer({ lang = 'tr', active = true, onClose = null, isDialog = false }) {
   const tr = lang === 'tr';
+  const reduced = usePrefersReducedMotion();
   const [protoId, setProtoId] = useState('resonance');
   const [running, setRunning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -63,10 +65,18 @@ export function BreathingTimer({ lang = 'tr', active = true }) {
   const proto = PROTOCOLS.find((p) => p.id === protoId) || PROTOCOLS[0];
   const cycleSec = proto.phases.reduce((a, p) => a + p.sec, 0);
 
-  // Stop timer automatically when hidden/modal closed
+  // Stop timer automatically when hidden/modal closed or tab backgrounded
   useEffect(() => {
     if (!active && running) setRunning(false);
   }, [active, running]);
+
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden && running) setRunning(false);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [running]);
 
   useEffect(() => {
     if (!running) {
@@ -107,48 +117,88 @@ export function BreathingTimer({ lang = 'tr', active = true }) {
           ? 1.0 - ease(phaseFrac) * 0.38
           : activePhase.key === 'hold1' ? 1.0 : 0.62;
 
+  const cyclePct = Math.max(0, Math.min(1, (scale - 0.62) / 0.38));
+
   return (
     <section className="vd-card p-5 space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="h-9 w-9 rounded-xl bg-[var(--vd-green-soft)] flex items-center justify-center shrink-0">
-            <Wind size={18} className="text-[var(--vd-green-text)]" />
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-[var(--vd-green-soft)] flex items-center justify-center shrink-0 mt-0.5">
+            <Wind size={18} className="text-[var(--vd-green-text)]" aria-hidden="true" />
           </div>
-          <div>
-            <h3 className="text-base font-semibold leading-tight">{tr ? 'Nefes Egzersizi' : 'Guided Breathwork'}</h3>
-            <p className="text-xs text-[var(--vd-ink-muted)]">{tr ? proto.descTr : proto.descEn}</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {PROTOCOLS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => { setProtoId(p.id); setRunning(false); setElapsed(0); }}
-              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                protoId === p.id
-                  ? 'border-[var(--vd-accent)] bg-[var(--vd-accent-soft)] text-[var(--vd-accent)] font-semibold'
-                  : 'border-[var(--vd-border)] bg-[var(--vd-surface-2)] text-[var(--vd-ink-2)] hover:bg-[var(--vd-surface-hover)]'
-              }`}
+          <div className="min-w-0">
+            <h3
+              tabIndex={isDialog ? -1 : undefined}
+              autoFocus={isDialog ? true : undefined}
+              className="text-base font-semibold leading-tight focus:outline-none"
             >
-              {tr ? p.labelTr : p.labelEn}
-            </button>
-          ))}
+              {tr ? 'Nefes Egzersizi' : 'Guided Breathwork'}
+            </h3>
+            <p className="text-xs text-[var(--vd-ink-muted)] mt-0.5 leading-snug">{tr ? proto.descTr : proto.descEn}</p>
+          </div>
         </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={tr ? 'Kapat' : 'Close'}
+            className="vd-btn-icon shrink-0"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {PROTOCOLS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            aria-pressed={protoId === p.id}
+            onClick={() => { setProtoId(p.id); setRunning(false); setElapsed(0); }}
+            className={`vd-chip rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
+              protoId === p.id
+                ? 'border-[var(--vd-accent)] bg-[var(--vd-accent-soft)] text-[var(--vd-accent)] font-semibold'
+                : 'border-[var(--vd-border)] bg-[var(--vd-surface-2)] text-[var(--vd-ink-2)] hover:bg-[var(--vd-surface-hover)]'
+            }`}
+          >
+            {tr ? p.labelTr : p.labelEn}
+          </button>
+        ))}
       </div>
 
       <div className="flex flex-col sm:flex-row items-center gap-6 py-2">
         <div className="relative h-32 w-32 flex items-center justify-center shrink-0">
+          {!reduced && (
+            <div
+              aria-hidden="true"
+              className="absolute rounded-full border border-[var(--vd-accent)]/35 pointer-events-none"
+              style={{
+                width: 112,
+                height: 112,
+                transform: `scale(${(running ? scale * 1.14 : 0.71).toFixed(3)})`,
+                opacity: running ? 0.18 + cyclePct * 0.34 : 0.12,
+                transition: running ? 'opacity 140ms linear' : 'transform 360ms cubic-bezier(0.16, 1, 0.3, 1), opacity 300ms ease'
+              }}
+            />
+          )}
           <div
             className="rounded-full bg-[var(--vd-accent-soft)] border-2 border-[var(--vd-accent)]"
-            style={{ width: 112, height: 112, transform: `scale(${scale.toFixed(3)})`, willChange: 'transform' }}
+            style={{
+              width: 112,
+              height: 112,
+              transform: reduced ? 'none' : `scale(${(running ? scale : 0.62).toFixed(3)})`,
+              opacity: reduced ? (running ? 0.45 + cyclePct * 0.5 : 0.75) : 1,
+              transition: running ? 'none' : 'transform 360ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease',
+              willChange: running && !reduced ? 'transform' : 'auto'
+            }}
           />
           <div className="absolute text-center pointer-events-none">
             <div className="text-xs font-bold text-[var(--vd-ink)]">
               {running ? (tr ? activePhase.tr : activePhase.en) : (tr ? 'Hazır' : 'Ready')}
             </div>
             <div className="text-xs text-[var(--vd-ink-muted)] tabular-nums mt-0.5">
-              {running ? `${Math.max(0.1, activePhase.sec * (1 - phaseFrac)).toFixed(1)} sn` : `${cycleSec} sn`}
+              {running ? `${Math.max(0.1, activePhase.sec * (1 - phaseFrac)).toFixed(1)} ${tr ? 'sn' : 's'}` : `${cycleSec} ${tr ? 'sn' : 's'}`}
             </div>
           </div>
         </div>

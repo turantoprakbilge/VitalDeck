@@ -7,8 +7,8 @@
 import { registerPlugin } from '@capacitor/core';
 import { isAndroidNative } from './connectors.js';
 
-export const APP_VERSION = '1.3.0';
-export const NATIVE_VERSION_CODE = 10300;
+export const APP_VERSION = '1.4.0';
+export const NATIVE_VERSION_CODE = 10400;
 export const DECKAPPS_VERSIONS_URL = 'https://turantoprakbilge.github.io/DeckApps/versions.json';
 export const WEB_OTA_MANIFEST_URL = 'https://github.com/turantoprakbilge/VitalDeck/releases/download/ota-web-latest/ota-manifest.json';
 

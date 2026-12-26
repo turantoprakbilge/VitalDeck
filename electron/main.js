@@ -336,7 +336,7 @@ function createWindow() {
     minWidth: 920,
     minHeight: 620,
     frame: isMac,
-    backgroundColor: prefs.theme === 'light' || prefs.theme === 'broadsheet' ? '#f3f5f8' : '#0b0f14',
+    backgroundColor: prefs.theme === 'light' || prefs.theme === 'broadsheet' ? '#f1f4f9' : '#080c12',
     title: 'VitalDeck',
     icon,
     show: false,
@@ -390,7 +390,7 @@ if (!gotLock) {
         const t = theme === 'light' || theme === 'broadsheet' ? 'light' : 'dark';
         fs.writeFileSync(settingsFile, JSON.stringify({ theme: t }), 'utf8');
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.setBackgroundColor(t === 'light' ? '#f3f5f8' : '#0b0f14');
+          mainWindow.setBackgroundColor(t === 'light' ? '#f1f4f9' : '#080c12');
         }
       } catch {}
       return true;

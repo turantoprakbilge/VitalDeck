@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
   Activity, Moon, HeartPulse, Flame, BarChart3, Cable, Sun, MoonStar,
-  AlertTriangle, Languages, Minus, Square, X, Plus, ChevronLeft, ChevronRight, RefreshCw, CheckCircle2
+  AlertTriangle, Languages, Minus, Square, X, Plus, ChevronLeft, ChevronRight, RefreshCw, Download, Trash2
 } from 'lucide-react';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { App as CapApp } from '@capacitor/app';
@@ -26,6 +26,7 @@ import {
 } from './lib/otaUpdater.js';
 import { isHardwareVault, readVaultSecret } from './lib/secureVault.js';
 import { STRINGS } from './lib/i18n.js';
+import { fmtShortDayLabel } from './lib/format.js';
 
 import { TodayView } from './components/TodayView.jsx';
 import { SleepView } from './components/SleepView.jsx';
@@ -34,6 +35,7 @@ import { StrainView } from './components/StrainView.jsx';
 import { InsightsView } from './components/InsightsView.jsx';
 import { ConnectView } from './components/ConnectView.jsx';
 import { ManualEntryModal } from './components/ManualEntryModal.jsx';
+import { AnimatedCollapse, ToastHost, useAnimatedDialog, useSlidingIndicator } from './components/MotionPrimitives.jsx';
 
 const STORAGE_KEY_SETTINGS = 'vitaldeck:settings:v1';
 const STORAGE_KEY_PROFILE = 'vitaldeck:profile:v1';
@@ -49,14 +51,6 @@ function loadJson(key, fallback) {
   } catch { return fallback; }
 }
 
-function fmtShortDayLabel(dateStr, lang) {
-  const [y, m, d] = String(dateStr).split('-').map(Number);
-  const dt = new Date(y, (m || 1) - 1, d || 1);
-  const wkTr = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
-  const wkEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  return { wk: (lang === 'tr' ? wkTr : wkEn)[dt.getDay()], day: String(d) };
-}
-
 export default function App() {
   const [tab, setTab] = useState('today');
   const [settings, setSettings] = useState(() => loadJson(STORAGE_KEY_SETTINGS, DEFAULT_SETTINGS));
@@ -66,19 +60,32 @@ export default function App() {
   const [dataReady, setDataReady] = useState(false);
   const [selectedDate, setSelectedDate] = useState(null);
   const [manualOpen, setManualOpen] = useState(false);
+  const [breathOpen, setBreathOpen] = useState(false);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [toast, setToast] = useState(null); // { type: 'ok'|'err', msg: string }
+  const [toast, setToast] = useState(null); // { id, type: 'ok'|'err', msg: string }
   const [aiChat, setAiChat] = useState([]);
   const [updateBanner, setUpdateBanner] = useState(null); // { decision, state: 'available'|'downloading'|'ready', pct }
   const clearedExplicitlyRef = useRef(false);
+  const clearDialogRef = useRef(null);
+  const toastSeqRef = useRef(0);
+  const desktopNavRef = useRef(null);
+  const mobileNavRef = useRef(null);
+  const desktopIndicator = useSlidingIndicator(desktopNavRef, `${tab}-${settings.lang}`);
+  const mobileIndicator = useSlidingIndicator(mobileNavRef, `${tab}-${settings.lang}`);
+  const requestCloseClearDialog = useAnimatedDialog(clearDialogRef, clearConfirmOpen, () => setClearConfirmOpen(false));
 
   const desktop = isElectronDesktop();
   const android = isAndroidNative();
   const t = STRINGS[settings.lang] || STRINGS.tr;
 
   const showToast = useCallback((type, msg) => {
-    setToast({ type, msg });
-    setTimeout(() => setToast((cur) => (cur?.msg === msg ? null : cur)), 4200);
+    const id = ++toastSeqRef.current;
+    setToast({ id, type, msg });
+  }, []);
+
+  const dismissToast = useCallback((id) => {
+    setToast((cur) => (cur && (id == null || cur.id === id) ? null : cur));
   }, []);
 
   // Load IDB + Electron desktop disk once without race conditions
@@ -119,11 +126,13 @@ export default function App() {
     const theme = normalizeTheme(settings.theme);
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.lang = settings.lang;
-    const bg = theme === 'light' ? '#f3f5f8' : '#0b0f14';
+    document.title = settings.lang === 'tr' ? 'VitalDeck — Sağlık & Toparlanma' : 'VitalDeck — Health & Recovery';
+    const bg = theme === 'light' ? '#f1f4f9' : '#080c12';
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
     if (android) {
       StatusBar.setBackgroundColor({ color: bg }).catch(() => {});
       StatusBar.setStyle({ style: theme === 'light' ? Style.Light : Style.Dark }).catch(() => {});
+      try { window.VitalDeckChrome?.setThemeChrome?.(bg, theme === 'light'); } catch {}
     }
     if (desktop && window.vitalDeckDesktop.setThemePref) {
       window.vitalDeckDesktop.setThemePref(theme).catch(() => {});
@@ -178,6 +187,24 @@ export default function App() {
     });
     return () => { subPromise.then((h) => h.remove()).catch(() => {}); };
   }, [android, settings.autoSyncOnResume, handleQuickSync]);
+
+  // Native Android hardware/gesture back button navigation
+  useEffect(() => {
+    if (!android) return undefined;
+    const subPromise = CapApp.addListener('backButton', () => {
+      const openSelectMenu = document.querySelector('[data-vd-select-menu]:not([data-state="closing"])');
+      if (openSelectMenu) {
+        openSelectMenu.dispatchEvent(new CustomEvent('vd-select-close', { bubbles: false }));
+        return;
+      }
+      if (clearConfirmOpen) { requestCloseClearDialog(); return; }
+      if (manualOpen) { setManualOpen(false); return; }
+      if (breathOpen) { setBreathOpen(false); return; }
+      if (tab !== 'today') { setTab('today'); return; }
+      CapApp.exitApp().catch(() => {});
+    });
+    return () => { subPromise.then((h) => h.remove()).catch(() => {}); };
+  }, [android, clearConfirmOpen, manualOpen, breathOpen, tab, requestCloseClearDialog]);
 
   // Hybrid OTA: confirm healthy boot (disarms crash rollback) + silent update check
   useEffect(() => {
@@ -371,7 +398,10 @@ export default function App() {
   }, [setActiveDataset]);
 
   const handleClearData = useCallback(() => {
-    if (!window.confirm(settings.lang === 'tr' ? 'Tüm yerel VitalDeck verilerini silmek istiyor musun?' : 'Clear all local VitalDeck data?')) return;
+    setClearConfirmOpen(true);
+  }, []);
+
+  const confirmClearData = useCallback(() => {
     clearedExplicitlyRef.current = true;
     const empty = createEmptyDataset();
     idbClearDataset().catch(() => {});
@@ -380,8 +410,26 @@ export default function App() {
     }
     setRealDataset(empty);
     setSelectedDate(null);
+    requestCloseClearDialog();
     showToast('ok', settings.lang === 'tr' ? 'Yerel veriler temizlendi.' : 'Local data cleared.');
-  }, [settings.lang, desktop, showToast]);
+  }, [settings.lang, desktop, showToast, requestCloseClearDialog]);
+
+  const handleToggleTheme = useCallback(() => {
+    const nextTheme = normalizeTheme(settings.theme) === 'dark' ? 'light' : 'dark';
+    const rootEl = document.documentElement;
+    rootEl.setAttribute('data-theme-switching', 'true');
+    rootEl.setAttribute('data-theme', nextTheme);
+    setSettings((s) => ({ ...s, theme: nextTheme }));
+    void rootEl.offsetHeight;
+    let cleared = false;
+    const clear = () => {
+      if (cleared) return;
+      cleared = true;
+      rootEl.removeAttribute('data-theme-switching');
+    };
+    requestAnimationFrame(() => requestAnimationFrame(clear));
+    setTimeout(clear, 64);
+  }, [settings.theme]);
 
   const navItems = [
     { id: 'today', label: t.tabs.today, icon: Activity },
@@ -397,20 +445,30 @@ export default function App() {
 
   return (
     <div className="vd-app min-h-dvh flex flex-col">
-      <a href="#main-content" className="visually-hidden">İçeriğe atla</a>
+      <a href="#main-content" className="visually-hidden">{settings.lang === 'tr' ? 'İçeriğe atla' : 'Skip to content'}</a>
 
-      {/* Clean Solid Header */}
-      <header className={`sticky top-0 z-30 border-b border-[var(--vd-border)] bg-[var(--vd-bg)] ${desktop ? 'drag-region' : ''}`}>
-        <div className="mx-auto max-w-6xl px-3 sm:px-5 h-16 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img src="./icon.svg" alt="" className="h-9 w-9 rounded-xl shrink-0" />
+      {/* Frosted Sticky Header */}
+      <header className={`vd-header sticky top-0 z-30 border-b border-[var(--vd-border)] ${desktop ? 'drag-region' : ''}`}>
+        <div className="mx-auto max-w-6xl px-2.5 sm:px-5 h-16 flex items-center justify-between gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
+            <img src="./icon.svg" alt="" width="36" height="36" className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl shrink-0" />
             <div className="min-w-0">
-              <div className="text-base font-bold leading-none tracking-tight">VitalDeck</div>
-              <div className="text-[11px] text-[var(--vd-ink-muted)] mt-0.5 truncate">{t.brandSub}</div>
+              <div className="text-[15px] sm:text-base font-bold leading-none tracking-tight whitespace-nowrap" translate="no">VitalDeck</div>
+              <div className="hidden min-[400px]:block text-[10.5px] sm:text-[11px] text-[var(--vd-ink-muted)] mt-0.5 truncate">{t.brandSub}</div>
             </div>
           </div>
 
-          <nav className="hidden md:flex items-center gap-1 no-drag" aria-label={settings.lang === 'tr' ? 'Ana menü' : 'Primary'}>
+          <nav ref={desktopNavRef} className="vd-nav-rail relative hidden md:flex items-center gap-0.5 no-drag" aria-label={settings.lang === 'tr' ? 'Ana menü' : 'Primary'}>
+            <span
+              aria-hidden="true"
+              className={`vd-tab-indicator${desktopIndicator.visible ? ' is-visible' : ''}${desktopIndicator.ready ? ' is-ready' : ''}`}
+              style={{
+                width: `${desktopIndicator.w}px`,
+                height: `${desktopIndicator.h}px`,
+                borderRadius: '10px',
+                transform: `translate3d(${desktopIndicator.x}px, ${desktopIndicator.y}px, 0)`
+              }}
+            />
             {navItems.map((it) => {
               const Icon = it.icon;
               const active = tab === it.id;
@@ -419,100 +477,115 @@ export default function App() {
                   key={it.id}
                   type="button"
                   onClick={() => setTab(it.id)}
+                  data-nav-active={active ? 'true' : 'false'}
                   aria-current={active ? 'page' : undefined}
-                  className={`px-3 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  className={`vd-nav-btn px-3 py-1.5 rounded-[10px] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${
                     active
-                      ? 'bg-[var(--vd-accent-soft)] text-[var(--vd-accent)] font-semibold'
-                      : 'text-[var(--vd-ink-2)] hover:bg-[var(--vd-surface-2)]'
+                      ? 'text-[var(--vd-accent)] font-semibold'
+                      : 'text-[var(--vd-ink-2)] hover:text-[var(--vd-ink)] hover:bg-[var(--vd-surface-2)]'
                   }`}
                 >
-                  <Icon size={15} /> {it.label}
+                  <Icon size={14} aria-hidden="true" /> {it.label}
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-1.5 no-drag shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 no-drag shrink-0">
             {android && (
               <button type="button" onClick={handleQuickSync} disabled={syncing} className="vd-btn-icon" aria-label={settings.lang === 'tr' ? 'Eşitle' : 'Sync'}>
-                <RefreshCw size={15} className={syncing ? 'animate-spin' : ''} />
+                <RefreshCw size={15} className={syncing ? 'animate-spin' : ''} aria-hidden="true" />
               </button>
             )}
             <button type="button" onClick={() => setManualOpen(true)} className="vd-btn-icon" aria-label={settings.lang === 'tr' ? 'Kayıt Ekle' : 'Add Entry'}>
-              <Plus size={16} />
+              <Plus size={16} aria-hidden="true" />
             </button>
-            <button type="button" onClick={() => setSettings((s) => ({ ...s, lang: s.lang === 'tr' ? 'en' : 'tr' }))} className="vd-btn min-h-[36px] px-2.5 text-xs font-semibold" title="TR / EN">
-              <Languages size={14} /> {settings.lang.toUpperCase()}
+            <button
+              type="button"
+              onClick={() => setSettings((s) => ({ ...s, lang: s.lang === 'tr' ? 'en' : 'tr' }))}
+              className="vd-btn min-h-[36px] px-2 sm:px-2.5 text-xs font-semibold"
+              title="TR / EN"
+              aria-label={settings.lang === 'tr' ? 'Dil değiştir (TR/EN)' : 'Switch language (EN/TR)'}
+            >
+              <Languages size={14} aria-hidden="true" /> {settings.lang.toUpperCase()}
             </button>
-            <button type="button" onClick={() => setSettings((s) => ({ ...s, theme: normalizeTheme(s.theme) === 'dark' ? 'light' : 'dark' }))} className="vd-btn-icon" aria-label={settings.lang === 'tr' ? 'Tema değiştir' : 'Toggle theme'}>
-              {currentTheme === 'dark' ? <Sun size={16} /> : <MoonStar size={16} />}
+            <button type="button" onClick={handleToggleTheme} className="vd-btn-icon" aria-label={settings.lang === 'tr' ? 'Tema değiştir' : 'Toggle theme'}>
+              <span key={currentTheme} className="vd-icon-swap inline-flex items-center justify-center">
+                {currentTheme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <MoonStar size={16} aria-hidden="true" />}
+              </span>
             </button>
             {desktop && (
-              <div className="ml-1 flex items-center border-l border-[var(--vd-border)] pl-1.5 gap-0.5">
-                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('min')} className="p-2 hover:bg-[var(--vd-surface-2)] rounded-lg" aria-label="Minimize"><Minus size={14} /></button>
-                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('max')} className="p-2 hover:bg-[var(--vd-surface-2)] rounded-lg" aria-label="Maximize"><Square size={12} /></button>
-                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('close')} className="p-2 hover:bg-rose-500 hover:text-white rounded-lg" aria-label="Close"><X size={14} /></button>
+              <div className="hidden sm:flex ml-1 items-center border-l border-[var(--vd-border)] pl-1.5 gap-0.5">
+                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('min')} className="p-2 hover:bg-[var(--vd-surface-2)] rounded-lg transition-colors active:scale-95" aria-label="Minimize"><Minus size={14} aria-hidden="true" /></button>
+                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('max')} className="p-2 hover:bg-[var(--vd-surface-2)] rounded-lg transition-colors active:scale-95" aria-label="Maximize"><Square size={12} aria-hidden="true" /></button>
+                <button type="button" onClick={() => window.vitalDeckDesktop.windowControl('close')} className="p-2 hover:bg-rose-500 hover:text-white rounded-lg transition-colors active:scale-95" aria-label="Close"><X size={14} aria-hidden="true" /></button>
               </div>
             )}
           </div>
         </div>
       </header>
 
-      {settings.demoMode && (
-        <div className="border-b border-amber-500/30 bg-[var(--vd-amber-soft)] px-3 py-2">
-          <div className="mx-auto max-w-6xl flex items-center justify-between gap-2 text-xs">
-            <span className="flex items-center gap-2 text-[var(--vd-amber-text)] font-medium"><AlertTriangle size={14} className="shrink-0" /> {t.demoBanner}</span>
-            <button type="button" onClick={() => setSettings((s) => ({ ...s, demoMode: false }))} className="vd-btn min-h-[26px] py-0.5 px-2.5 text-xs">{t.demoDisable}</button>
-          </div>
-        </div>
-      )}
+      <ToastHost toast={toast} onDismiss={dismissToast} lang={settings.lang} />
 
-      {updateBanner && (
-        <div className="border-b border-[var(--vd-accent)]/30 bg-[var(--vd-accent-soft)] px-3 py-2">
-          <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-medium text-[var(--vd-accent)]">
-              {updateBanner.state === 'downloading'
-                ? (settings.lang === 'tr' ? `Güncelleme indiriliyor… %${updateBanner.pct}` : `Downloading update… ${updateBanner.pct}%`)
-                : updateBanner.decision.action === 'web-ota'
-                  ? (settings.lang === 'tr' ? `Hızlı OTA güncellemesi hazır: v${updateBanner.decision.version}` : `Live OTA update ready: v${updateBanner.decision.version}`)
-                  : (settings.lang === 'tr' ? `Yeni uygulama sürümü hazır: v${updateBanner.decision.version} (APK)` : `App update available: v${updateBanner.decision.version} (APK)`)}
+      <main id="main-content" className="vd-main flex-1 mx-auto w-full max-w-6xl px-3 sm:px-5 pt-3.5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] md:pt-4 md:pb-10 space-y-3.5">
+        <AnimatedCollapse show={settings.demoMode}>
+          <div className="vd-demo-strip px-3 sm:px-3.5 py-2 flex items-center justify-between gap-2.5 text-xs">
+            <span className="flex items-center gap-2 text-[var(--vd-amber-text)] font-medium min-w-0 flex-1">
+              <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
+              <span className="leading-snug min-w-0">{t.demoBanner}</span>
             </span>
-            <div className="flex items-center gap-1.5">
-              {updateBanner.state !== 'downloading' && (
-                <button type="button" onClick={handleApplyBannerUpdate} className="vd-btn-primary min-h-[26px] py-0.5 px-3 text-xs">
-                  {updateBanner.decision.action === 'web-ota'
-                    ? (settings.lang === 'tr' ? 'Şimdi Güncelle' : 'Apply Now')
-                    : (settings.lang === 'tr' ? 'İndir & Kur' : 'Download & Install')}
-                </button>
-              )}
-              <button type="button" onClick={() => setUpdateBanner(null)} className="vd-btn min-h-[26px] py-0.5 px-2 text-xs" aria-label={settings.lang === 'tr' ? 'Gizle' : 'Dismiss'}>
-                <X size={12} />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {toast && (
-        <div role={toast.type === 'err' ? 'alert' : 'status'} className={`mx-auto max-w-6xl w-full px-3 sm:px-5 pt-3`}>
-          <div className={`rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-2 ${toast.type === 'err' ? 'vd-bad' : 'vd-ok'}`}>
-            <span className="flex items-center gap-2 font-medium">
-              {toast.type === 'err' ? <AlertTriangle size={14} /> : <CheckCircle2 size={14} />}
-              {toast.msg}
-            </span>
-            <button type="button" onClick={() => setToast(null)} aria-label="Dismiss"><X size={13} /></button>
-          </div>
-        </div>
-      )}
-
-      {/* Windowed 7-Day Interactive Day Ribbon */}
-      {hasData && ['today', 'sleep', 'recovery', 'strain'].includes(tab) && (
-        <div className="border-b border-[var(--vd-border-faint)] bg-[var(--vd-surface)]">
-          <div className="mx-auto max-w-6xl px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
-            <button type="button" disabled={selectedIdx <= 0} onClick={() => setSelectedDate(dailySeries[selectedIdx - 1]?.date)} className="vd-btn-icon shrink-0" aria-label={settings.lang === 'tr' ? 'Önceki gün' : 'Previous day'}>
-              <ChevronLeft size={16} />
+            <button type="button" onClick={() => setSettings((s) => ({ ...s, demoMode: false }))} className="vd-btn min-h-[28px] py-0.5 px-2.5 text-[11px] font-semibold whitespace-nowrap shrink-0">
+              {t.demoDisable}
             </button>
-            <div className="flex-1 grid grid-cols-7 gap-1.5 max-w-xl mx-auto">
+          </div>
+        </AnimatedCollapse>
+
+        <AnimatedCollapse show={Boolean(updateBanner)}>
+          {updateBanner && (
+            <div className="rounded-xl border border-[var(--vd-accent)]/35 bg-[var(--vd-accent-soft)] px-3.5 py-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-2 font-medium text-[var(--vd-accent)] min-w-0">
+                  <Download size={14} className={updateBanner.state === 'downloading' ? 'shrink-0 animate-pulse' : 'shrink-0'} aria-hidden="true" />
+                  <span className="truncate">
+                    {updateBanner.state === 'downloading'
+                      ? (settings.lang === 'tr' ? `Güncelleme indiriliyor… %${updateBanner.pct}` : `Downloading update… ${updateBanner.pct}%`)
+                      : updateBanner.decision.action === 'web-ota'
+                        ? (settings.lang === 'tr' ? `Hızlı OTA güncellemesi hazır: v${updateBanner.decision.version}` : `Live OTA update ready: v${updateBanner.decision.version}`)
+                        : (settings.lang === 'tr' ? `Yeni uygulama sürümü hazır: v${updateBanner.decision.version} (APK)` : `App update available: v${updateBanner.decision.version} (APK)`)}
+                  </span>
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {updateBanner.state !== 'downloading' && (
+                    <button type="button" onClick={handleApplyBannerUpdate} className="vd-btn-primary min-h-[28px] py-0.5 px-3 text-xs whitespace-nowrap">
+                      {updateBanner.decision.action === 'web-ota'
+                        ? (settings.lang === 'tr' ? 'Şimdi Güncelle' : 'Apply Now')
+                        : (settings.lang === 'tr' ? 'İndir & Kur' : 'Download & Install')}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setUpdateBanner(null)} className="vd-btn min-h-[28px] min-w-[28px] p-1 text-xs" aria-label={settings.lang === 'tr' ? 'Gizle' : 'Dismiss'}>
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              {updateBanner.state === 'downloading' && (
+                <div className="vd-banner-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(updateBanner.pct || 0)}>
+                  <div
+                    className="vd-bar-fill-clip rounded-full bg-[var(--vd-accent)]"
+                    style={{ clipPath: `inset(0 ${(100 - Math.max(2, Math.min(100, updateBanner.pct || 0))).toFixed(1)}% 0 0 round 999px)` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </AnimatedCollapse>
+
+        {/* Compact Integrated 7-Day Interactive Day Rail */}
+        <AnimatedCollapse show={hasData && ['today', 'sleep', 'recovery', 'strain'].includes(tab)}>
+          <div className="vd-day-rail px-2 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2">
+            <button type="button" disabled={selectedIdx <= 0} onClick={() => setSelectedDate(dailySeries[selectedIdx - 1]?.date)} className="vd-btn-icon !min-w-[32px] !min-h-[32px] shrink-0" aria-label={settings.lang === 'tr' ? 'Önceki gün' : 'Previous day'}>
+              <ChevronLeft size={15} />
+            </button>
+            <div className="flex-1 grid grid-cols-7 gap-1 sm:gap-1.5 max-w-xl mx-auto">
               {ribbonDays.map((day) => {
                 const active = day.date === selectedDay?.date;
                 const lbl = fmtShortDayLabel(day.date, settings.lang);
@@ -522,32 +595,32 @@ export default function App() {
                     type="button"
                     onClick={() => setSelectedDate(day.date)}
                     aria-pressed={active}
-                    className={`rounded-xl border py-1.5 px-1 flex flex-col items-center min-w-0 transition-colors ${
+                    className={`vd-day-pill rounded-xl border py-1.5 px-0.5 flex flex-col items-center min-w-0 ${
                       active
                         ? 'border-[var(--vd-accent)] bg-[var(--vd-accent-soft)]'
-                        : 'border-transparent bg-[var(--vd-surface-2)] hover:bg-[var(--vd-surface-hover)]'
+                        : 'border-transparent hover:bg-[var(--vd-surface-2)]'
                     }`}
                   >
-                    <span className="text-[10px] text-[var(--vd-ink-muted)] font-medium leading-none">{lbl.wk}</span>
-                    <span className={`mt-1 text-xs font-semibold tabular-nums leading-none ${active ? 'text-[var(--vd-accent)]' : 'text-[var(--vd-ink)]'}`}>{lbl.day}</span>
-                    <span className={`mt-1.5 h-1.5 w-1.5 rounded-full ${zoneDot(day.recoveryZone)}`} />
+                    <span className={`text-[10px] font-medium leading-none ${active ? 'text-[var(--vd-accent)]' : 'text-[var(--vd-ink-muted)]'}`}>{lbl.wk}</span>
+                    <span className={`mt-1 text-xs font-bold tabular-nums leading-none ${active ? 'text-[var(--vd-ink)]' : 'text-[var(--vd-ink-2)]'}`}>{lbl.day}</span>
+                    <span className={`mt-1 h-1.5 w-1.5 rounded-full transition-colors duration-200 ${zoneDot(day.recoveryZone)}`} />
                   </button>
                 );
               })}
             </div>
-            <button type="button" disabled={selectedIdx >= dailySeries.length - 1} onClick={() => setSelectedDate(dailySeries[selectedIdx + 1]?.date)} className="vd-btn-icon shrink-0" aria-label={settings.lang === 'tr' ? 'Sonraki gün' : 'Next day'}>
-              <ChevronRight size={16} />
+            <button type="button" disabled={selectedIdx >= dailySeries.length - 1} onClick={() => setSelectedDate(dailySeries[selectedIdx + 1]?.date)} className="vd-btn-icon !min-w-[32px] !min-h-[32px] shrink-0" aria-label={settings.lang === 'tr' ? 'Sonraki gün' : 'Next day'}>
+              <ChevronRight size={15} />
             </button>
           </div>
-        </div>
-      )}
+        </AnimatedCollapse>
 
-      <main id="main-content" className="flex-1 mx-auto w-full max-w-6xl px-3 sm:px-5 py-5 pb-24 md:pb-10">
+        <div key={tab} className="vd-view-stage pt-0.5">
         {tab === 'today' && (
           <TodayView
             t={t} lang={settings.lang} selectedDay={selectedDay} recent14={recent14}
             sleepDebt={sleepDebt} sri={sri} sleepPlanner={sleepPlanner} strainTarget={strainTarget}
             azm={azm} briefing={briefing} hasData={hasData} profile={profile} chronotype={chronotype}
+            breathOpen={breathOpen} onSetBreathOpen={setBreathOpen}
             onNavigate={setTab} onSelectDate={setSelectedDate}
             onToggleJournalTag={handleToggleJournalTag} onUpdateJournalMeta={handleUpdateJournalMeta}
             onQuickWater={handleQuickWater}
@@ -600,11 +673,21 @@ export default function App() {
             appVersion={APP_VERSION}
           />
         )}
+        </div>
       </main>
 
-      {/* Clean Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--vd-border)] bg-[var(--vd-surface)] pb-2 pt-1.5" aria-label={settings.lang === 'tr' ? 'Mobil menü' : 'Mobile'}>
-        <div className="grid grid-cols-6 px-1">
+      {/* Frosted Mobile Bottom Navigation */}
+      <nav className="vd-mobile-nav md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--vd-border)] pb-2 pt-1.5" aria-label={settings.lang === 'tr' ? 'Mobil menü' : 'Mobile'}>
+        <div ref={mobileNavRef} className="relative grid grid-cols-6 px-1">
+          <span
+            aria-hidden="true"
+            className={`vd-mobile-indicator${mobileIndicator.visible ? ' is-visible' : ''}${mobileIndicator.ready ? ' is-ready' : ''}`}
+            style={{
+              width: `${mobileIndicator.w}px`,
+              height: `${mobileIndicator.h}px`,
+              transform: `translate3d(${mobileIndicator.x}px, ${mobileIndicator.y}px, 0)`
+            }}
+          />
           {navItems.map((it) => {
             const Icon = it.icon;
             const active = tab === it.id;
@@ -613,8 +696,9 @@ export default function App() {
                 key={it.id}
                 type="button"
                 onClick={() => setTab(it.id)}
+                data-nav-active={active ? 'true' : 'false'}
                 aria-current={active ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center py-1 px-0.5 rounded-xl text-[10.5px] font-medium ${
+                className={`vd-nav-btn flex flex-col items-center justify-center py-1 px-0.5 rounded-xl text-[10.5px] font-medium ${
                   active ? 'text-[var(--vd-accent)] font-semibold' : 'text-[var(--vd-ink-muted)]'
                 }`}
               >
@@ -633,6 +717,61 @@ export default function App() {
         defaultDate={selectedDay?.date}
         onSaveEntry={handleManualSave}
       />
+
+      {/* Accessible Native Confirmation Dialog (replaces window.confirm) */}
+      <dialog
+        ref={clearDialogRef}
+        closedby="any"
+        aria-labelledby="clear-data-title"
+        aria-describedby="clear-data-desc"
+        className="vd-dialog w-[min(92vw,420px)] rounded-2xl border border-[var(--vd-border-strong)] bg-[var(--vd-surface)] p-0 text-[var(--vd-ink)] shadow-2xl overflow-hidden"
+      >
+        <div className="p-5 sm:p-6 space-y-4">
+          <div className="flex items-start gap-3.5">
+            <div className="h-10 w-10 rounded-xl bg-[var(--vd-rose-soft)] border border-rose-500/25 flex items-center justify-center shrink-0">
+              <AlertTriangle size={19} className="text-[var(--vd-rose-text)]" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <h2 id="clear-data-title" className="text-base font-semibold leading-snug">
+                {settings.lang === 'tr' ? 'Tüm yerel veriler silinsin mi?' : 'Clear all local data?'}
+              </h2>
+              <p id="clear-data-desc" className="text-xs leading-relaxed text-[var(--vd-ink-2)]">
+                {settings.lang === 'tr'
+                  ? 'Bu cihazdaki uyku, HRV, nabız, antrenman, öğün ve günlük kayıtlarının tamamı kaldırılacak. Bu işlem geri alınamaz.'
+                  : 'All sleep, HRV, heart rate, workout, meal, and journal records stored on this device will be permanently removed.'}
+                {settings.demoMode && (
+                  <>
+                    {' '}
+                    <span className="font-medium text-[var(--vd-amber-text)]">
+                      {settings.lang === 'tr'
+                        ? '(Demo önizlemesi etkilenmez; yalnızca gerçek kayıtlar silinir.)'
+                        : '(Sample demo preview is unaffected; only real saved records are cleared.)'}
+                    </span>
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-[var(--vd-border)]">
+            <button
+              type="button"
+              autoFocus
+              onClick={requestCloseClearDialog}
+              className="vd-btn text-xs px-4"
+            >
+              {settings.lang === 'tr' ? 'Vazgeç' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              onClick={confirmClearData}
+              className="vd-btn-danger text-xs px-4"
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              {settings.lang === 'tr' ? 'Verileri Sil' : 'Clear Data'}
+            </button>
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }
