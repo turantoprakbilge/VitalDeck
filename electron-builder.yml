@@ -38,3 +38,17 @@ mac:
 dmg:
   title: "${productName} ${version}"
   artifactName: "${productName}-v${version}-mac-${arch}.${ext}"
+linux:
+  category: Utility
+  icon: assets/icon-512.png
+  executableName: vitaldeck
+  artifactName: "${productName}-v${version}-linux-${arch}.${ext}"
+  target:
+    - target: AppImage
+      arch:
+        - arm64
+        - x64
+    - target: deb
+      arch:
+        - arm64
+        - x64
